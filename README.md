@@ -877,3 +877,10 @@ MIT License — see [LICENSE](LICENSE) for details.
 *If MCPlex saves your context window, give it a ⭐*
 
 </div>
+---
+
+## Live Documentation & Infinity Tech Stack Ecosystem
+
+- **Interactive MCP Academy (13 Modules, 48 CLI Labs, Free):** [https://infinitytechstack.uk/mcp](https://infinitytechstack.uk/mcp)
+- **Companion Epistemic & Safety Gateways:** [ChronoFact](https://infinitytechstack.uk/chronofact) · [Project SPINE](https://infinitytechstack.uk/spine) · [Infinity Security Stack](https://infinitytechstack.uk/infinity-security)
+- **Full Systems Portfolio & Architecture:** [https://infinitytechstack.uk/consulting](https://infinitytechstack.uk/consulting)
