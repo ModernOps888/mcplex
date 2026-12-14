@@ -115,6 +115,10 @@ impl AuditLogger {
             }
             *guard = None;
 
+            // Delete oldest first so shifting .4 -> .5 does not get immediately deleted
+            let oldest = format!("{}.5", self.log_path);
+            let _ = std::fs::remove_file(&oldest);
+
             // Shift existing rotated files (.4 → .5, .3 → .4, etc.)
             for i in (1..5).rev() {
                 let from = format!("{}.{}", self.log_path, i);
@@ -125,10 +129,6 @@ impl AuditLogger {
             // Rename current to .1
             let rotated = format!("{}.1", self.log_path);
             let _ = std::fs::rename(&self.log_path, &rotated);
-
-            // Delete oldest (keep 5 rotations max)
-            let oldest = format!("{}.5", self.log_path);
-            let _ = std::fs::remove_file(&oldest);
 
             // Open fresh file
             match Self::open_log_file(&self.log_path) {
@@ -358,5 +358,38 @@ mod tests {
 
         let _ = std::fs::remove_file(&log_path);
         let _ = std::fs::remove_dir(&temp_dir);
+    }
+
+    #[test]
+    fn test_audit_log_rotation_retains_five_files() {
+        let temp_dir = std::env::temp_dir().join("mcplex_test_audit_rotate");
+        let _ = std::fs::remove_dir_all(&temp_dir);
+        std::fs::create_dir_all(&temp_dir).unwrap();
+        let log_path = temp_dir.join("audit.jsonl");
+        let log_path_str = log_path.to_str().unwrap();
+
+        let mut logger = AuditLogger::with_max_size(log_path_str, true, 1);
+        logger.max_size_bytes = 64; // tiny threshold to force multiple rotations
+
+        let params = ToolCallParams {
+            name: "ping".to_string(),
+            arguments: None,
+        };
+        for i in 0..8 {
+            logger.log_tool_call(&format!("tool_{}", i), "srv", &params, 1);
+        }
+        drop(logger);
+
+        for idx in 1..=5 {
+            let rotated = temp_dir.join(format!("audit.jsonl.{}", idx));
+            assert!(
+                rotated.exists(),
+                "expected rotated file {} to be retained",
+                rotated.display()
+            );
+        }
+        assert!(!temp_dir.join("audit.jsonl.6").exists());
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
     }
 }

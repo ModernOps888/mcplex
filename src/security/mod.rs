@@ -56,6 +56,31 @@ impl SecurityEngine {
         true
     }
 
+    /// Check if a resource or prompt on `server_name` is allowed for `role`
+    /// under per-server `allowed_roles` and RBAC rules.
+    pub fn is_server_allowed_for_role(
+        &self,
+        server_name: &str,
+        fqn: &str,
+        role: Option<&str>,
+    ) -> bool {
+        if !self
+            .allowlist
+            .is_server_role_allowed(server_name, role, self.rbac_enabled)
+        {
+            return false;
+        }
+
+        if self.rbac_enabled {
+            if let Some(role) = role {
+                return self.rbac.is_server_allowed(role, server_name, fqn);
+            }
+            return false;
+        }
+
+        true
+    }
+
     /// Record an audit log entry for a tool call
     pub fn audit_tool_call(
         &self,
@@ -122,5 +147,49 @@ mod tests {
         let config = rbac_config_with_admin_role();
         let engine = SecurityEngine::new(&config);
         assert!(engine.is_tool_allowed("some_tool", Some("admin")));
+    }
+
+    #[test]
+    fn rbac_enforces_server_allowed_roles_for_resources_and_prompts() {
+        let toml_str = r#"
+            [gateway]
+            [security]
+            enable_rbac = true
+
+            [[servers]]
+            name = "secret_srv"
+            command = "echo"
+            allowed_roles = ["admin"]
+
+            [[servers]]
+            name = "public_srv"
+            command = "echo"
+
+            [roles.admin]
+            allowed_tools = ["*"]
+
+            [roles.developer]
+            allowed_tools = ["public_srv/*"]
+        "#;
+        let config: AppConfig = toml::from_str(toml_str).unwrap();
+        let engine = SecurityEngine::new(&config);
+
+        assert!(!engine.is_server_allowed_for_role("secret_srv", "secret_srv/file://a", None));
+        assert!(!engine.is_server_allowed_for_role(
+            "secret_srv",
+            "secret_srv/file://a",
+            Some("developer")
+        ));
+        assert!(engine.is_server_allowed_for_role(
+            "secret_srv",
+            "secret_srv/file://a",
+            Some("admin")
+        ));
+        assert!(engine.is_server_allowed_for_role(
+            "public_srv",
+            "public_srv/prompt_1",
+            Some("developer")
+        ));
+        assert!(!engine.is_server_allowed_for_role("public_srv", "public_srv/prompt_1", None));
     }
 }

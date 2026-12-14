@@ -45,6 +45,28 @@ impl RbacEngine {
         }
     }
 
+    /// Check if a role is allowed to access a resource or prompt on `server_name`.
+    pub fn is_server_allowed(&self, role: &str, server_name: &str, fqn: &str) -> bool {
+        let Some(role_config) = self.roles.get(role) else {
+            return false;
+        };
+        for pattern in &role_config.blocked_tools {
+            if glob_match(pattern, fqn) || glob_match(pattern, &format!("{}/", server_name)) {
+                return false;
+            }
+        }
+        if role_config.allowed_tools.is_empty() {
+            return true;
+        }
+        let server_prefix = format!("{}/", server_name);
+        role_config.allowed_tools.iter().any(|pattern| {
+            pattern == "*"
+                || pattern.starts_with("*/")
+                || pattern.starts_with(&server_prefix)
+                || glob_match(pattern, fqn)
+        })
+    }
+
     /// List all roles
     #[allow(dead_code)]
     pub fn list_roles(&self) -> Vec<String> {

@@ -157,27 +157,28 @@ max_entries = 1000               # Max cached responses
 # forward_cache_events = false                       # Forward cache hits/misses (noisy)
 
 # ─────────────────────────────────────────────
-# Compatible AI Models (October 2026)
+# Compatible AI Models (December 2026)
 # MCPlex is model-agnostic — any MCP client works.
 # Reference table for cost estimation and routing tuning:
 # ─────────────────────────────────────────────
 #
 # Provider         Model                Context       Tier
 # ──────────────────────────────────────────────────────────────────────
-# OpenAI           GPT-6 Astra          1M / 1.05M    Flagship (highest capability)
-# OpenAI           GPT-6.1 Sol          1M / 1.05M    High-precision coding & systems
-# OpenAI           GPT-5                400K          Balanced
-# OpenAI           o3 / o3-mini         200K          Deep reasoning / low-latency reasoning
+# OpenAI           GPT-6.3 Astra        1M / 1.05M    Flagship (highest capability)
+# OpenAI           GPT-6.2 Sol          1M / 1.05M    High-precision coding & systems
+# OpenAI           GPT-6.1 Terra        400K          Balanced reasoning & speed
+# OpenAI           GPT-6 Luna           256K          Low-latency economy
+# Anthropic        Claude Fable 5.2     1M            Extended horizon reasoning
+# Anthropic        Claude Mythos 5.2    1M            Frontier synthesis
 # Anthropic        Claude Opus 5.5      500K          Frontier agentic workflows
 # Anthropic        Claude Sonnet 5.5    400K          High-speed coding & broad use
 # Anthropic        Claude Haiku 5.5     200K          Ultra-low-latency routing
-# Anthropic        Claude Fable 5.1     1M            Extended horizon reasoning
-# Google DeepMind  Gemini 4 Argon       2M            Frontier multimodal & long context
-# Google DeepMind  Gemini 3.8 Pro       2M            Multimodal, Workspace
+# Google DeepMind  Gemini 4 Carbon      2M            Frontier multimodal & long context
+# Google DeepMind  Gemini 4 Neon        2M            Fast multimodal & workspace
 # Google DeepMind  Gemini 3.8 Flash     1M            High-throughput, value tier
-# DeepSeek         DeepSeek V3 / R1     128K          Open frontier, cost-efficient reasoning
+# DeepSeek         DeepSeek V4 Pro      128K          Open frontier, cost-efficient reasoning
 # xAI              Grok 4.7             256K          Real-time reasoning, competitive coding
-# Meta             Llama 3.3 70B        128K          Self-hosted open-weights
+# Meta             Llama 4              256K          Self-hosted open-weights
 #
 # At frontier pricing, MCPlex's 70-90% token savings via meta-tool
 # routing translate directly to proportional cost reduction.

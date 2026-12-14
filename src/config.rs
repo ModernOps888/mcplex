@@ -53,6 +53,10 @@ pub struct GatewayConfig {
     /// dashboard is unauthenticated and should only be bound to localhost).
     /// Supports ${ENV_VAR} expansion, e.g. "${MCPLEX_DASHBOARD_API_KEY}"
     pub dashboard_api_key: Option<String>,
+    /// Additional allowed CORS origins (exact origin strings, e.g. "https://app.example.com").
+    /// Localhost / loopback origins and the configured bind address are always allowed.
+    #[serde(default)]
+    pub cors_origins: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -364,6 +368,26 @@ pub fn load_config(path: &str) -> anyhow::Result<AppConfig> {
     Ok(config)
 }
 
+/// Escape special characters when substituting an env var into a TOML basic string.
+/// Prevents TOML injection (quotes, newlines) and preserves Windows backslashes.
+fn escape_toml_basic_string(value: &str) -> String {
+    let mut escaped = String::with_capacity(value.len());
+    for ch in value.chars() {
+        match ch {
+            '\\' => escaped.push_str("\\\\"),
+            '"' => escaped.push_str("\\\""),
+            '\n' => escaped.push_str("\\n"),
+            '\r' => escaped.push_str("\\r"),
+            '\t' => escaped.push_str("\\t"),
+            c if (c as u32) < 0x20 || c as u32 == 0x7f => {
+                escaped.push_str(&format!("\\u{:04X}", c as u32));
+            }
+            c => escaped.push(c),
+        }
+    }
+    escaped
+}
+
 /// Expand ${ENV_VAR} references in config strings.
 ///
 /// Uses a single-pass cursor approach to prevent infinite loops:
@@ -383,9 +407,10 @@ fn expand_env_vars(content: &str) -> String {
                 let abs_end = abs_start + 2 + rel_end;
                 let var_name = &content[abs_start + 2..abs_end];
                 let value = std::env::var(var_name).unwrap_or_default();
-                // Append everything before '${' plus the resolved value
+                let safe_value = escape_toml_basic_string(&value);
+                // Append everything before '${' plus the escaped resolved value
                 result.push_str(&content[cursor..abs_start]);
-                result.push_str(&value);
+                result.push_str(&safe_value);
                 cursor = abs_end + 1; // skip past '}'
             } else {
                 // No closing '}' — append remainder as-is
@@ -524,6 +549,11 @@ pub async fn watch_config(config_path: &str, state: Arc<crate::AppState>) -> any
                                 *state.router.write().await =
                                     crate::router::create_router(&new_config_clone);
 
+                                // Update rate limiter dynamically so hot-reload changes apply immediately
+                                state
+                                    .rate_limiter
+                                    .set_rps(new_config_clone.gateway.rate_limit_rps);
+
                                 info!("✅ Configuration reloaded successfully");
                                 info!("   Servers: {}", new_config_clone.servers.len());
                                 info!("   Router: {:?}", new_config_clone.router.strategy);
@@ -610,5 +640,19 @@ mod tests {
             toml::from_str("[gateway]\n").expect("minimal config with defaults must parse");
         config.gateway.dashboard_api_key = Some(String::new());
         assert!(validate_config(&config).is_err());
+    }
+
+    #[test]
+    fn env_var_expansion_escapes_toml_special_chars() {
+        let var_name = "MCPLEX_TEST_ESCAPE_VAR";
+        let payload = "secret\"value\\\n[evil]\nkey = \"injected\"";
+        std::env::set_var(var_name, payload);
+        let template = format!("[gateway]\napi_key = \"${{{}}}\"\n", var_name);
+        let expanded = expand_env_vars(&template);
+        std::env::remove_var(var_name);
+
+        let parsed: AppConfig = toml::from_str(&expanded).expect("escaped TOML must parse");
+        assert_eq!(parsed.gateway.api_key.as_deref(), Some(payload));
+        assert!(parsed.servers.is_empty());
     }
 }

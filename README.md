@@ -1,6 +1,6 @@
 <div align="center">
 
-# 🚀 MCPlex — The MCP Smart Gateway
+# 🚀 MCPlex: The MCP Smart Gateway
 
 **Semantic tool routing • Security guardrails • Real-time observability**
 
@@ -33,10 +33,10 @@ Every developer building multi-agent AI systems with MCP hits the same wall:
 MCPlex is a **single-binary Rust gateway** that sits between your AI agent and MCP servers:
 
 ```
-Your Agent ──→ MCPlex Gateway ──→ GitHub MCP     (stdio — persistent)
-                    │           ──→ Slack MCP      (stdio — persistent)
+Your Agent ──→ MCPlex Gateway ──→ GitHub MCP     (stdio, persistent)
+                    │           ──→ Slack MCP      (stdio, persistent)
                     │           ──→ Database MCP   (HTTP)
-                    │           ──→ Filesystem MCP  (stdio — persistent)
+                    │           ──→ Filesystem MCP (stdio, persistent)
                     ▼
             🧠 Smart Routing (70-90% token savings)
             🔒 RBAC + Audit Logs + API Key Auth
@@ -215,9 +215,9 @@ When running as a service, ensure you implement log rotation to prevent infinite
 
 ## 🔌 How to Connect Your Agent
 
-MCPlex is a **transparent MCP proxy** — any MCP client that supports Streamable HTTP can connect to it. Your agent talks to MCPlex as if it were a single MCP server, and MCPlex handles multiplexing, routing, and security behind the scenes.
+MCPlex is a **transparent MCP proxy**: any MCP client that supports Streamable HTTP can connect to it. Your agent talks to MCPlex as if it were a single MCP server, and MCPlex handles multiplexing, routing, and security behind the scenes.
 
-### Claude Code / Claude Desktop (Recommended — stdio bridge)
+### Claude Code / Claude Desktop (Recommended: stdio bridge)
 
 Claude Code and Claude Desktop use **stdio transport**. MCPlex ships a cross-platform bridge (`bridge.mjs`) that translates stdio ↔ HTTP. Works on **macOS, Windows, and Linux**.
 
@@ -260,7 +260,7 @@ VS Code supports MCP servers natively. Add a `.vscode/mcp.json` to your workspac
 
 A ready-to-copy template lives at [examples/vscode-mcp.json](examples/vscode-mcp.json).
 
-With the default **meta-tool mode**, Copilot's agent sees just 3 gateway tools (~200 tokens) instead of every tool definition from every connected server — the same 70–90% context savings apply inside your IDE session. Tool discovery happens on demand via `mcplex_find_tools`, and every call is still routed through RBAC, allowlists, audit logging, and the response cache.
+With the default **meta-tool mode**, Copilot's agent sees just 3 gateway tools (~200 tokens) instead of every tool definition from every connected server, giving you the same 70-90% context savings inside your IDE session. Tool discovery happens on demand via `mcplex_find_tools`, and every call is still routed through RBAC, allowlists, audit logging, and the response cache.
 
 ### Cursor / Windsurf / HTTP-capable MCP Clients
 
@@ -319,36 +319,37 @@ Your Agent ──POST /mcp──→ MCPlex Gateway ──→ Upstream MCP Server
                               └─ 📊 Metrics (latency, tokens, security events)
 ```
 
-Every `tools/call` goes through the security engine and is logged. Every `tools/list` goes through the semantic router. There's no way to bypass it — if your agent uses MCPlex as its MCP endpoint, **all calls are intercepted, checked, and logged**.
+Every `tools/call` goes through the security engine and is logged. Every `tools/list` goes through the semantic router. There's no way to bypass it: if your agent uses MCPlex as its MCP endpoint, **all calls are intercepted, checked, and logged**.
 
 ## 🤖 Compatible AI Models
 
-MCPlex is model-agnostic — it routes any MCP-compliant client traffic regardless of which LLM is driving it. These are the frontier models actively tested and validated with MCPlex:
+MCPlex is model-agnostic and routes any MCP-compliant client traffic regardless of which LLM is driving it. These are the frontier models actively tested and validated with MCPlex:
 
 | Model | Provider | Context | MCP Client | Best For |
 |-------|----------|---------|-----------|----------|
-| **GPT-6 Astra** | OpenAI | 1M / 1.05M | ChatGPT Work, custom | Flagship reasoning + autonomous agentic tasks |
-| **GPT-6.1 Sol** | OpenAI | 1M / 1.05M | ChatGPT Work, custom | High-precision coding + system architecture |
-| **GPT-5** | OpenAI | 400K | ChatGPT Work, custom | Balanced performance / cost |
-| **o3 / o3-mini** | OpenAI | 200K | Custom, Cursor, IDEs | Deep math, logic & low-latency reasoning |
+| **GPT-6.3 Astra** | OpenAI | 1M / 1.05M | ChatGPT Work, custom | Flagship reasoning + autonomous agentic tasks |
+| **GPT-6.2 Sol** | OpenAI | 1M / 1.05M | ChatGPT Work, custom | High-precision coding + system architecture |
+| **GPT-6.1 Terra** | OpenAI | 400K | ChatGPT Work, custom | Balanced performance / cost |
+| **GPT-6 Luna** | OpenAI | 256K | Custom, Cursor, IDEs | Fast, low-latency economy tasks |
+| **Claude Fable 5.2** | Anthropic | 1M | Claude Code, Claude Desktop | Long-horizon extended reasoning |
+| **Claude Mythos 5.2** | Anthropic | 1M | Claude Code, Claude Desktop | Frontier multi-agent synthesis |
 | **Claude Opus 5.5** | Anthropic | 500K | Claude Code, Claude Desktop | Frontier multi-step agent workflows & deep code |
 | **Claude Sonnet 5.5** | Anthropic | 400K | Claude Code, Cursor, Windsurf | High-speed coding + everyday agentic tasks |
 | **Claude Haiku 5.5** | Anthropic | 200K | Claude Code, custom | Ultra-low-latency tool routing & subagents |
-| **Claude Fable 5.1** | Anthropic | 1M | Claude Code, Claude Desktop | Long-horizon extended reasoning |
-| **Gemini 4 Argon** | Google DeepMind | 2M | Gemini Spark, custom | Frontier multimodal + massive-context synthesis |
-| **Gemini 3.8 Pro** | Google DeepMind | 2M | Gemini Spark, custom | Multimodal + enterprise Workspace integration |
+| **Gemini 4 Carbon** | Google DeepMind | 2M | Gemini Spark, custom | Frontier multimodal + massive-context synthesis |
+| **Gemini 4 Neon** | Google DeepMind | 2M | Gemini Spark, custom | Fast multimodal + enterprise Workspace integration |
 | **Gemini 3.8 Flash** | Google DeepMind | 1M | Gemini Spark, custom | High-throughput, cost-efficient agent loops |
-| **DeepSeek V3 / R1** | DeepSeek | 128K | Custom, Open-WebUI, Ollama | Open frontier reasoning, cost efficiency |
+| **DeepSeek V4 Pro** | DeepSeek | 128K | Custom, Open-WebUI, Ollama | Open frontier reasoning, cost efficiency |
 | **Grok 4.7** | xAI | 256K | Custom / open-weight stacks | Real-time reasoning, competitive coding |
-| **Llama 3.3 70B** | Meta | 128K | Ollama, vLLM, local stacks | Self-hosted open-weights tool execution |
+| **Llama 4** | Meta | 256K | Ollama, vLLM, local stacks | Self-hosted open-weights tool execution |
 
-The meta-tool pattern (3 gateway tools, ~200 tokens) is particularly effective with models that have smaller default context budgets — MCPlex's token savings become more impactful as model costs rise.
+The meta-tool pattern (3 gateway tools, ~200 tokens) is particularly effective with models that have smaller default context budgets, and MCPlex's token savings become even more impactful as model costs rise.
 
-> **Context savings scale with model pricing.** With GPT-6 Astra and Claude Opus 5.5 at frontier pricing, eliminating 40k tokens of tool definitions per request translates to measurable cost reduction at scale.
+> **Context savings scale with model pricing.** With GPT-6.3 Astra and Claude Opus 5.5 at frontier pricing, eliminating 40k tokens of tool definitions per request translates to measurable cost reduction at scale.
 
 ## 🧠 Semantic Tool Routing
 
-The killer feature. Instead of dumping all tool definitions into your LLM's context, MCPlex uses a **meta-tool pattern** that works with **every standard MCP client** — no custom extensions needed:
+The killer feature. Instead of dumping all tool definitions into your LLM's context, MCPlex uses a **meta-tool pattern** that works with **every standard MCP client** with no custom extensions needed:
 
 | Scenario | Without MCPlex | With MCPlex | Savings |
 |----------|---------------|-------------|---------|
@@ -374,11 +375,11 @@ Agent                        MCPlex Gateway
   │◄──────────────────────────────┤  → tool result (routed through security + cache + audit)
 ```
 
-- **`mcplex_find_tools(query)`** — Search for tools by natural language intent. Returns matching tools with full schemas.
-- **`mcplex_call_tool(name, arguments)`** — Execute a discovered tool. Routes through the full security/audit/cache pipeline.
-- **`mcplex_list_categories()`** — Browse available tool categories (server groups) with tool counts.
+- **`mcplex_find_tools(query)`**: Search for tools by natural language intent. Returns matching tools with full schemas.
+- **`mcplex_call_tool(name, arguments)`**: Execute a discovered tool. Routes through the full security/audit/cache pipeline.
+- **`mcplex_list_categories()`**: Browse available tool categories (server groups) with tool counts.
 
-This works with Claude Code, Claude Desktop, Cursor, Windsurf, and any other MCP client — no custom extensions or client-side plugins required.
+This works with Claude Code, Claude Desktop, Cursor, Windsurf, and any other MCP client with no custom extensions or client-side plugins required.
 
 ### Routing Mode
 
@@ -394,9 +395,9 @@ MCPlex supports three routing modes via `router.mode`:
 
 Within `metatool` and `legacy` modes, MCPlex uses a routing strategy to rank tools:
 
-- **`semantic`** — Character n-gram embeddings with cosine similarity (recommended)
-- **`keyword`** — TF-IDF keyword matching (zero ML dependency)
-- **`passthrough`** — No filtering (baseline)
+- **`semantic`**: Character n-gram embeddings with cosine similarity (recommended)
+- **`keyword`**: TF-IDF keyword matching (zero ML dependency)
+- **`passthrough`**: No filtering (baseline)
 
 ```toml
 [router]
@@ -426,7 +427,7 @@ allowed_tools = ["*/list_*", "*/get_*"]
 blocked_tools = ["*/delete_*", "*/drop_*"]
 ```
 
-> **Role trust boundary:** a caller's role is only ever established server-side, from a verified `api_key`/`api_keys` match — never from anything a client sends in the request body. When `enable_rbac = true` and no `api_key`/`api_keys` are configured, every tool call is denied by default (no role can be established), and the gateway logs a startup warning so this isn't mistaken for a bug.
+> **Role trust boundary:** a caller's role is only ever established server-side, from a verified `api_key`/`api_keys` match, never from anything a client sends in the request body. When `enable_rbac = true` and no `api_key`/`api_keys` are configured, every tool call is denied by default (no role can be established), and the gateway logs a startup warning so this isn't mistaken for a bug.
 
 ### Per-Server Tool Blocklists
 
@@ -456,14 +457,14 @@ Built-in observability dashboard at `http://localhost:9090`:
 
 </div>
 
-- **Global Metrics** — Total requests, tool calls, errors, tokens saved
-- **Per-Tool Stats** — Invocation count, avg/p50/p95/p99 latency
-- **Server Fleet** — Connected servers, transport type, tool/resource/prompt counts
-- **Live Event Stream** — Real-time feed of all gateway activity with latency tags
+- **Global Metrics**: Total requests, tool calls, errors, tokens saved
+- **Per-Tool Stats**: Invocation count, avg/p50/p95/p99 latency
+- **Server Fleet**: Connected servers, transport type, tool/resource/prompt counts
+- **Live Event Stream**: Real-time feed of all gateway activity with latency tags
 
 Glassmorphism design with animated gradients. Auto-refreshes every 3 seconds. Zero configuration.
 
-By default the dashboard's `/api/*` routes are unauthenticated — fine for `127.0.0.1`-only binds, but if you expose the dashboard beyond localhost, set `gateway.dashboard_api_key` so requests need an `Authorization: Bearer <key>` (or `X-API-Key`) header:
+By default the dashboard's `/api/*` routes are unauthenticated (fine for `127.0.0.1`-only binds), but if you expose the dashboard beyond localhost, set `gateway.dashboard_api_key` so requests need an `Authorization: Bearer <key>` (or `X-API-Key`) header:
 
 ```toml
 [gateway]
@@ -508,7 +509,7 @@ When a request comes in with `Authorization: Bearer sk-dev-team-abc123`, MCPlex 
 
 ## 🔥 Hot-Reload Configuration
 
-Config changes apply instantly — no restart needed:
+Config changes apply instantly with no restart needed:
 
 ```bash
 # Edit config while MCPlex is running
@@ -536,11 +537,12 @@ MCPlex aggregates and forwards **all three** MCP capability types from upstream 
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
 | `listen` | string | `127.0.0.1:3100` | MCP client connection address |
-| `dashboard` | string | — | Dashboard address (disabled if not set) |
+| `dashboard` | string | - | Dashboard address (disabled if not set) |
 | `hot_reload` | bool | `true` | Auto-reload config on file change |
 | `name` | string | `mcplex` | Gateway instance name |
-| `api_key` | string | — | API key for client auth (supports `${ENV}`) |
-| `dashboard_api_key` | string | — | API key for the dashboard `/api/*` routes (supports `${ENV}`). If unset, the dashboard is unauthenticated — bind it to `127.0.0.1` in that case. |
+| `api_key` | string | - | API key for client auth (supports `${ENV}`) |
+| `dashboard_api_key` | string | - | API key for the dashboard `/api/*` routes (supports `${ENV}`). If unset, the dashboard is unauthenticated; bind it to `127.0.0.1` in that case. |
+| `cors_origins` | list | `[]` | Additional exact CORS origins allowed alongside localhost |
 | `rate_limit_rps` | int | `0` | Max requests/sec per client (0 = unlimited) |
 
 ### `[router]`
@@ -564,7 +566,7 @@ MCPlex aggregates and forwards **all three** MCP capability types from upstream 
 | `circuit_breaker_max_crashes` | int | `5` | Max crashes within the window before respawns are blocked |
 | `circuit_breaker_window_secs` | int | `60` | Sliding window (seconds) for crash counting |
 | `request_timeout_secs` | int | `30` | Steady-state per-request timeout for HTTP and stdio upstream calls, once connected (0 = no timeout) |
-| `default_handshake_timeout_secs` | int | `30` | Default timeout for the initial stdio MCP handshake (`initialize`), before a server is considered failed and enters the respawn loop. Overridable per server — see `servers[].handshake_timeout_secs` below. (0 = no timeout) |
+| `default_handshake_timeout_secs` | int | `30` | Default timeout for the initial stdio MCP handshake (`initialize`), before a server is considered failed and enters the respawn loop. Overridable per server via `servers[].handshake_timeout_secs` below. (0 = no timeout) |
 
 ### `[[servers]]`
 
@@ -572,14 +574,14 @@ MCPlex aggregates and forwards **all three** MCP capability types from upstream 
 |-----|------|----------|-------------|
 | `name` | string | ✅ | Unique server name |
 | `command` | string | ⚡ | Executable path for stdio transport |
-| `args` | list | — | Command arguments |
+| `args` | list | - | Command arguments |
 | `url` | string | ⚡ | URL for HTTP transport |
-| `env` | map | — | Environment variables (supports `${VAR}`) |
-| `allowed_roles` | list | — | Roles allowed to access this server |
-| `blocked_tools` | list | — | Tool blocklist patterns (glob) |
-| `allowed_tools` | list | — | Tool allowlist patterns (glob) |
+| `env` | map | - | Environment variables (supports `${VAR}`) |
+| `allowed_roles` | list | - | Roles allowed to access this server |
+| `blocked_tools` | list | - | Tool blocklist patterns (glob) |
+| `allowed_tools` | list | - | Tool allowlist patterns (glob) |
 | `enabled` | bool | `true` | Enable/disable this server |
-| `handshake_timeout_secs` | int | — | Per-server override for the initial stdio handshake timeout. Falls back to `security.default_handshake_timeout_secs` when unset. Useful for servers with a slow cold start, e.g. `npx` resolving/downloading a package on first run (0 = no timeout) |
+| `handshake_timeout_secs` | int | - | Per-server override for the initial stdio handshake timeout. Falls back to `security.default_handshake_timeout_secs` when unset. Useful for servers with a slow cold start, e.g. `npx` resolving/downloading a package on first run (0 = no timeout) |
 
 ⚡ = One of `command` or `url` is required
 
@@ -642,7 +644,7 @@ env = { GITHUB_TOKEN = "${GITHUB_TOKEN}" }
     ┌─────────────┼─────────────────────┐
     ▼             ▼                     ▼
 MCP Server    MCP Server           MCP Server
-(stdio —      (stdio —             (HTTP —
+(stdio,       (stdio,              (HTTP,
  persistent)   persistent)          stateless)
 ```
 
@@ -697,7 +699,7 @@ Uses a per-client token bucket with 2x burst allowance. Returns `429 Too Many Re
 
 ### Log Rotation
 
-Audit logs rotate automatically — they won't fill your disk:
+Audit logs rotate automatically so they won't fill your disk:
 
 ```toml
 [security]
@@ -723,8 +725,8 @@ For network access, use a reverse proxy (nginx/caddy) with TLS.
 
 MCPlex exposes Prometheus-compatible metrics on the dashboard port for external monitoring:
 
-- **`/api/metrics`** — JSON metrics endpoint
-- **`/api/prometheus`** — Prometheus text exposition format (v0.4.0)
+- **`/api/metrics`**: JSON metrics endpoint
+- **`/api/prometheus`**: Prometheus text exposition format (v0.4.0)
 
 ```
 mcplex_requests_total 1234
@@ -736,7 +738,7 @@ mcplex_tool_duration_ms{tool="create_issue",quantile="0.95"} 142
 
 ## 🔍 AgentLens Integration
 
-MCPlex pairs with [AgentLens](https://github.com/ModernOps888/agentlens) for full-stack agent observability. MCPlex handles execution, AgentLens handles visualization — together they cover 100% of the agent lifecycle. As of v0.4.0, the AgentLens bridge is **fully wired** and active when configured via the `[agentlens]` config section.
+MCPlex pairs with [AgentLens](https://github.com/ModernOps888/agentlens) for full-stack agent observability. MCPlex handles execution and AgentLens handles visualization, covering 100% of the agent lifecycle. As of v0.4.0, the AgentLens bridge is **fully wired** and active when configured via the `[agentlens]` config section.
 
 ### Enable the Bridge (opt-in)
 
@@ -749,13 +751,13 @@ url = "http://127.0.0.1:3000/api/ingest"
 session_name = "MCPlex Gateway"
 ```
 
-Every tool call, security event, and routing decision is forwarded to AgentLens's timeline replay UI. The bridge is non-blocking (fire-and-forget) — it never slows down the gateway, even if AgentLens is offline.
+Every tool call, security event, and routing decision is forwarded to AgentLens's timeline replay UI. The bridge is non-blocking (fire-and-forget), so it never slows down the gateway even if AgentLens is offline.
 
 > **Note:** MCPlex works 100% independently without AgentLens. The bridge is entirely opt-in.
 
 ## 🔥 The Forge Integration
 
-MCPlex pairs naturally with [The Forge](https://github.com/ModernOps888/the-forge) — a multi-agent orchestration and code evolution platform that pits frontier models head-to-head on coding challenges.
+MCPlex pairs naturally with [The Forge](https://github.com/ModernOps888/the-forge), a multi-agent orchestration and code evolution platform that pits frontier models head-to-head on coding challenges.
 
 The Forge exposes its own MCP server, which means you can add it to MCPlex just like any other server:
 
@@ -768,11 +770,11 @@ allowed_tools = ["forge_orchestrate", "forge_build", "forge_score", "forge_conse
 allowed_roles = ["developer", "admin"]
 ```
 
-With this setup, your agents can invoke Forge tools (multi-model orchestration, code builds, consensus scoring, research synthesis) through the same gateway — with full RBAC, audit logging, and token-saving routing applied automatically.
+With this setup, your agents can invoke Forge tools (multi-model orchestration, code builds, consensus scoring, research synthesis) through the same gateway, with full RBAC, audit logging, and token-saving routing applied automatically.
 
 | Forge Tool | What It Does |
 |------------|-------------|
-| `forge_orchestrate` | Pit GPT-6 Astra / Claude Opus 5.5 / Gemini 4 Argon / Grok 4.7 head-to-head on a coding task |
+| `forge_orchestrate` | Pit GPT-6.3 Astra / Claude Opus 5.5 / Gemini 4 Carbon / Grok 4.7 head-to-head on a coding task |
 | `forge_build` | Execute multi-agent code generation and verification builds |
 | `forge_score` | Score and rank candidate outputs against evaluation rubrics |
 | `forge_consensus` | Synthesize multi-model consensus across competing solutions |
@@ -794,77 +796,90 @@ Contributions are welcome! Please:
 
 ## License
 
-MIT License — see [LICENSE](LICENSE) for details.
+MIT License: see [LICENSE](LICENSE) for details.
 
-## 🔧 Recent Changes (v0.7.3 — October 2026 Model Horizon &amp; Security Hardening)
+## 🔧 Recent Changes (v0.8.0: CVE Remediation, Runtime Security Hardening & Dec 2026 Models)
 
-- **Spoofed Role Header Stripping (CRITICAL)** — `auth_and_rate_limit_middleware` now unconditionally strips any client-supplied `X-MCPlex-Role` header at middleware entry before evaluating authentication, preventing unauthenticated or single-key callers from spoofing `X-MCPlex-Role: admin`.
-- **Canonical FQN Security &amp; Upstream Bare-Name Dispatch** — `dispatch_real_tool` now resolves `(server_name, bare_name)` first, evaluates `SecurityEngine::is_tool_allowed` against the canonical `server/tool` FQN, keys `ToolCache` by bare tool name, and forwards the bare tool name to upstream MCP servers even when invoked via `server/tool`.
-- **Per-Server `allowed_roles` Enforcement** — `AllowlistEngine` and `SecurityEngine` now enforce `servers[].allowed_roles` alongside tool-level RBAC rules, propagating `trusted_role` across `tools/list` (passthrough &amp; legacy), `mcplex_find_tools`, and `mcplex_list_categories`.
-- **Stdio Child `stderr` Drain &amp; `kill_on_drop(true)`** — Stdio child processes now spawn a background task draining `stderr` to `tracing::debug!` so verbose upstream servers never deadlock on a full OS pipe buffer, and clean up child processes on drop.
-- **Hot-Reload Bare Filename Fix** — `watch_config` now falls back to `.` when `config_path.parent()` is empty (e.g. `--config mcplex.toml`) and handles `EventKind::Create` for atomic editor saves.
-- **Dashboard XSS Hardening &amp; HTML Serving** — Escaped all dynamic server/tool/event fields in `DASHBOARD_HTML`, exempted `GET /` on the dashboard from header-only API key lockout so browsers can load the page shell, and fixed the 7-card `.metrics-grid` layout.
-- **AgentLens Bridge Live Wiring &amp; Saturating Arithmetic** — Wired `state.agentlens` into `dispatch_real_tool` and `handle_meta_find_tools` via non-blocking background tasks and fixed `total_tools.saturating_sub(selected_tools)` underflow.
-- **October 2026 Frontier Model Horizon** — Updated README, `mcplex.toml`, and dashboard model matrix to October 2026 flagships (`GPT-6 Astra`, `GPT-6.1 Sol`, `Claude Opus 5.5`, `Claude Sonnet 5.5`, `Claude Haiku 5.5`, `Claude Fable 5.1`, `Gemini 4 Argon`, `Gemini 3.8 Pro/Flash`, `DeepSeek V3 / R1`, `Grok 4.7`, `Llama 3.3 70B`) and removed retired `Claude 3.7 Sonnet`.
+- **Supply-Chain CVE Remediation (`Cargo.lock`)**: Updated 130 crates (`quinn-proto 0.11.19`, `quinn-udp 0.5.16`, `rustls 0.23.49`, `rustls-webpki 0.103.17`, `webpki-roots 1.0.12`, `tokio 1.54.2`, `anyhow 1.0.105`) resolving all 14 RUSTSEC advisories (`cargo audit --no-fetch`: 0 vulnerabilities).
+- **Resource & Prompt RBAC Enforcement (`src/protocol/transport.rs`, `src/security/`)**: Enforced `trusted_role` and per-server `allowed_roles` across `resources/list`, `resources/read`, `prompts/list`, and `prompts/get`.
+- **Dynamic Hot-Reload Auth & Rate Limiter (`transport.rs`, `dashboard.rs`, `config.rs`)**: Gateway and dashboard auth middleware now read keys and roles dynamically from `AppState`, and `RateLimiter` updates `rps` atomically so revoked keys and rate limits take effect immediately on reload.
+- **Origin-Locked CORS & Strict Security Headers**: Replaced `CorsLayer::permissive()` on gateway and dashboard with exact loopback/configured origin validation (`is_loopback_origin`, `gateway.cors_origins`) and added `Content-Security-Policy`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, and `Referrer-Policy: no-referrer`.
+- **Dashboard Bearer Auth & Offline Font Stack (`src/observe/dashboard.rs`)**: Added an in-page API key bar storing `dashboard_api_key` locally and sending `Authorization: Bearer <key>`, and removed external Google Fonts links for strict CSP compliance.
+- **Input, Memory & Process Hardening**: Validated inner `real_params` in `handle_meta_call_tool`, switched multi-tenant API key comparison to constant-time scan without short-circuit, replaced recursive glob matching with iterative O(P*T) two-pointer matching (`src/util.rs`), capped `RateLimiter` buckets at 10,000, escaped env vars in TOML expansion (`src/config.rs`), aborted tasks/killed stdio child processes on `Drop` (`src/protocol/stdio.rs`), fixed audit log rotation off-by-one (`src/security/audit.rs`), and added request timeout + 10MB max response size in `bridge.mjs`.
+- **December 2026 Frontier Model Horizon**: Updated `dashboard.rs`, `mcplex.toml`, and README to December 2026 active models (`GPT-6.3 Astra`, `GPT-6.2 Sol`, `GPT-6.1 Terra`, `GPT-6 Luna`, `Claude Fable 5.2`, `Claude Mythos 5.2`, `Claude Opus 5.5`, `Claude Sonnet 5.5`, `Claude Haiku 5.5`, `Gemini 4 Carbon`, `Gemini 4 Neon`, `Gemini 3.8 Flash`, `DeepSeek V4 Pro`, `Grok 4.7`, `Llama 4`).
 
 <details>
-<summary>Previous (v0.7.1 — Security Hardening &amp; Configurable Handshake Timeout)</summary>
+<summary>Previous (v0.7.3: October 2026 Model Horizon &amp; Security Hardening)</summary>
 
-- **RBAC Self-Assertion Bypass Fixed (HIGH)** — `dispatch_real_tool` previously fell back to a client-supplied `_mcplex_role` request param whenever no server-verified role was established (e.g. no `api_key`/`api_keys` configured). Any caller could self-assert `role: "admin"` and bypass RBAC entirely. The role now comes exclusively from the auth middleware's server-verified `trusted_role`.
-- **Dashboard Authentication** — `/api/*` dashboard routes were previously unauthenticated. Added optional `gateway.dashboard_api_key`; when set, dashboard routes require a matching `Authorization: Bearer`/`X-API-Key` header. Unset by default (backward compatible), with a startup warning to bind localhost-only in that case.
-- **Role-Partitioned Cache** — The tool response cache is now partitioned by caller role, closing a cross-tenant leakage gap in multi-key deployments.
-- **Empty-Secret Rejection** — `validate_config` now rejects `gateway.api_key`/`dashboard_api_key`/`api_keys` that resolve to an empty string (e.g. from an unset `${ENV_VAR}`), instead of silently turning "auth required" into a no-op.
-- **Configurable Stdio Handshake Timeout** (fixes [#20](https://github.com/ModernOps888/mcplex/issues/20)) — the initial `initialize` handshake and steady-state tool calls now use independent timeouts: `security.default_handshake_timeout_secs` (global, default 30s) and `servers[].handshake_timeout_secs` (per-server override) for the handshake, vs. `security.request_timeout_secs` for steady-state calls. Fixes spurious failures on slow-cold-start servers (e.g. `npx` downloading a package on first run). `0 = no timeout` is now actually implemented for both.
-- **Audit Redaction List Expanded** — added `pwd`, `auth`, `cookie`, `session`, `bearer` to the sensitive-key redaction list.
-- **38 tests passing** (up from 32) — new regression tests for the RBAC fix, cache partitioning, and handshake-timeout config.
+- **Spoofed Role Header Stripping (CRITICAL)**: `auth_and_rate_limit_middleware` now unconditionally strips any client-supplied `X-MCPlex-Role` header at middleware entry before evaluating authentication, preventing unauthenticated or single-key callers from spoofing `X-MCPlex-Role: admin`.
+- **Canonical FQN Security &amp; Upstream Bare-Name Dispatch**: `dispatch_real_tool` now resolves `(server_name, bare_name)` first, evaluates `SecurityEngine::is_tool_allowed` against the canonical `server/tool` FQN, keys `ToolCache` by bare tool name, and forwards the bare tool name to upstream MCP servers even when invoked via `server/tool`.
+- **Per-Server `allowed_roles` Enforcement**: `AllowlistEngine` and `SecurityEngine` now enforce `servers[].allowed_roles` alongside tool-level RBAC rules, propagating `trusted_role` across `tools/list` (passthrough &amp; legacy), `mcplex_find_tools`, and `mcplex_list_categories`.
+- **Stdio Child `stderr` Drain &amp; `kill_on_drop(true)`**: Stdio child processes now spawn a background task draining `stderr` to `tracing::debug!` so verbose upstream servers never deadlock on a full OS pipe buffer, and clean up child processes on drop.
+- **Hot-Reload Bare Filename Fix**: `watch_config` now falls back to `.` when `config_path.parent()` is empty (e.g. `--config mcplex.toml`) and handles `EventKind::Create` for atomic editor saves.
+- **Dashboard XSS Hardening &amp; HTML Serving**: Escaped all dynamic server/tool/event fields in `DASHBOARD_HTML`, exempted `GET /` on the dashboard from header-only API key lockout so browsers can load the page shell, and fixed the 7-card `.metrics-grid` layout.
+- **AgentLens Bridge Live Wiring &amp; Saturating Arithmetic**: Wired `state.agentlens` into `dispatch_real_tool` and `handle_meta_find_tools` via non-blocking background tasks and fixed `total_tools.saturating_sub(selected_tools)` underflow.
+- **October 2026 Frontier Model Horizon**: Updated README, `mcplex.toml`, and dashboard model matrix to October 2026 flagships and removed retired `Claude 3.7 Sonnet`.
 
 </details>
 
 <details>
-<summary>Previous (v0.7.0 — Model Ecosystem Refresh)</summary>
+<summary>Previous (v0.7.1: Security Hardening &amp; Configurable Handshake Timeout)</summary>
 
-- **Compatible Models Dashboard Panel** — Built-in dashboard now shows a `🤖 Compatible Models` panel with colour-coded provider badges for all active frontier models.
-- **Ecosystem Footer** — Dashboard footer now links to AgentLens, The Forge, and GitHub with the current MCP protocol version displayed.
-- **Expanded Server Examples** — `mcplex.toml` and `examples/` updated with `memory`, `fetch`, `brave-search`, `postgres`, `sequential-thinking`, and `forge` (The Forge MCP) server blocks.
-- **The Forge Integration** — New README section with example config and tool table for connecting [The Forge](https://github.com/ModernOps888/the-forge) multi-model arena as an MCP server.
-- **Compatible AI Models Table** — Full model matrix in the README with MCP client and use-case guidance.
+- **RBAC Self-Assertion Bypass Fixed (HIGH)**: `dispatch_real_tool` previously fell back to a client-supplied `_mcplex_role` request param whenever no server-verified role was established (e.g. no `api_key`/`api_keys` configured). Any caller could self-assert `role: "admin"` and bypass RBAC entirely. The role now comes exclusively from the auth middleware's server-verified `trusted_role`.
+- **Dashboard Authentication**: `/api/*` dashboard routes were previously unauthenticated. Added optional `gateway.dashboard_api_key`; when set, dashboard routes require a matching `Authorization: Bearer`/`X-API-Key` header. Unset by default (backward compatible), with a startup warning to bind localhost-only in that case.
+- **Role-Partitioned Cache**: The tool response cache is now partitioned by caller role, closing a cross-tenant leakage gap in multi-key deployments.
+- **Empty-Secret Rejection**: `validate_config` now rejects `gateway.api_key`/`dashboard_api_key`/`api_keys` that resolve to an empty string (e.g. from an unset `${ENV_VAR}`), instead of silently turning "auth required" into a no-op.
+- **Configurable Stdio Handshake Timeout** (fixes [#20](https://github.com/ModernOps888/mcplex/issues/20)): the initial `initialize` handshake and steady-state tool calls now use independent timeouts: `security.default_handshake_timeout_secs` (global, default 30s) and `servers[].handshake_timeout_secs` (per-server override) for the handshake, vs. `security.request_timeout_secs` for steady-state calls. Fixes spurious failures on slow-cold-start servers (e.g. `npx` downloading a package on first run). `0 = no timeout` is now actually implemented for both.
+- **Audit Redaction List Expanded**: added `pwd`, `auth`, `cookie`, `session`, `bearer` to the sensitive-key redaction list.
+- **38 tests passing** (up from 32): new regression tests for the RBAC fix, cache partitioning, and handshake-timeout config.
+
+</details>
+
+<details>
+<summary>Previous (v0.7.0: Model Ecosystem Refresh)</summary>
+
+- **Compatible Models Dashboard Panel**: Built-in dashboard now shows a `🤖 Compatible Models` panel with colour-coded provider badges for all active frontier models.
+- **Ecosystem Footer**: Dashboard footer now links to AgentLens, The Forge, and GitHub with the current MCP protocol version displayed.
+- **Expanded Server Examples**: `mcplex.toml` and `examples/` updated with `memory`, `fetch`, `brave-search`, `postgres`, `sequential-thinking`, and `forge` (The Forge MCP) server blocks.
+- **The Forge Integration**: New README section with example config and tool table for connecting [The Forge](https://github.com/ModernOps888/the-forge) multi-model arena as an MCP server.
+- **Compatible AI Models Table**: Full model matrix in the README with MCP client and use-case guidance.
 - **Fixed** Python example protocol version `2025-03-26` → `2025-11-25`.
-- **Fixed** missing CHANGELOG comparison links for v0.4.0–v0.6.0.
+- **Fixed** missing CHANGELOG comparison links for v0.4.0-v0.6.0.
 
 </details>
 
 <details>
-<summary>Previous (v0.6.0 — Audit Hardening &amp; Denial Telemetry)</summary>
+<summary>Previous (v0.6.0: Audit Hardening &amp; Denial Telemetry)</summary>
 
-- **Audit Log Secret Redaction** — Values under sensitive keys (`password`, `token`, `api_key`, `secret`, `credential`, etc.) are recursively replaced with `[REDACTED]` before hitting disk; credentials never persist in `audit.jsonl`.
-- **Spoof-Proof Rate Limiting** — Client identity now comes from the real socket address (`ConnectInfo`), falling back to the first `X-Forwarded-For` hop only behind proxies; header spoofing no longer evades limits.
-- **Auth/Rate-Limit Denial Telemetry** — `auth_denied` and `rate_limited` security events now recorded in metrics and visible in the dashboard event stream.
-- **Resource/Prompt Audit Coverage** — `resources/read` and `prompts/get` are now written to the audit trail (`resource_read` / `prompt_get` events); resource URIs capped at 2048 chars.
-- **Panic Fix** — `tools/list` in meta-tool mode no longer panics when fewer real tools than meta-tools are connected (saturating arithmetic).
+- **Audit Log Secret Redaction**: Values under sensitive keys (`password`, `token`, `api_key`, `secret`, `credential`, etc.) are recursively replaced with `[REDACTED]` before hitting disk; credentials never persist in `audit.jsonl`.
+- **Spoof-Proof Rate Limiting**: Client identity now comes from the real socket address (`ConnectInfo`), falling back to the first `X-Forwarded-For` hop only behind proxies; header spoofing no longer evades limits.
+- **Auth/Rate-Limit Denial Telemetry**: `auth_denied` and `rate_limited` security events now recorded in metrics and visible in the dashboard event stream.
+- **Resource/Prompt Audit Coverage**: `resources/read` and `prompts/get` are now written to the audit trail (`resource_read` / `prompt_get` events); resource URIs capped at 2048 chars.
+- **Panic Fix**: `tools/list` in meta-tool mode no longer panics when fewer real tools than meta-tools are connected (saturating arithmetic).
 - **2 new audit redaction tests** (31 total); live smoke test verified end-to-end.
 
 </details>
 
 <details>
-<summary>Previous (v0.5.0 — Security by Design)</summary>
+<summary>Previous (v0.5.0: Security by Design)</summary>
 
-- **Constant-Time API Key Verification** — Key comparison is no longer vulnerable to timing side-channels.
-- **Trusted Role Binding** — Multi-tenant API keys now bind their RBAC role at the middleware layer (`X-MCPlex-Role` injected server-side). Clients can no longer self-assert a role via `_mcplex_role` when authenticated.
-- **Tool Call Input Validation** — Tool names are restricted to a safe charset (max 128 chars); arguments are capped at 64KB with a max JSON nesting depth of 16. Malformed calls are rejected before touching upstream servers.
-- **Request Body Limit** — Gateway rejects request bodies over 1MB.
-- **Security Telemetry** — New `security_events`, `blocked_tool_calls`, and `rejected_tool_calls` counters, surfaced as dashboard cards plus a live security-posture pill (RBAC/Audit status) in the header.
-- **VS Code / GitHub Copilot Integration** — Documented `.vscode/mcp.json` setup with a ready-to-copy template ([examples/vscode-mcp.json](examples/vscode-mcp.json)) for token-saving meta-tool routing inside IDE sessions.
-- **Dynamic Version Banner** — CLI banner and dashboard header now display the crate version automatically.
+- **Constant-Time API Key Verification**: Key comparison is no longer vulnerable to timing side-channels.
+- **Trusted Role Binding**: Multi-tenant API keys now bind their RBAC role at the middleware layer (`X-MCPlex-Role` injected server-side). Clients can no longer self-assert a role via `_mcplex_role` when authenticated.
+- **Tool Call Input Validation**: Tool names are restricted to a safe charset (max 128 chars); arguments are capped at 64KB with a max JSON nesting depth of 16. Malformed calls are rejected before touching upstream servers.
+- **Request Body Limit**: Gateway rejects request bodies over 1MB.
+- **Security Telemetry**: New `security_events`, `blocked_tool_calls`, and `rejected_tool_calls` counters, surfaced as dashboard cards plus a live security-posture pill (RBAC/Audit status) in the header.
+- **VS Code / GitHub Copilot Integration**: Documented `.vscode/mcp.json` setup with a ready-to-copy template ([examples/vscode-mcp.json](examples/vscode-mcp.json)) for token-saving meta-tool routing inside IDE sessions.
+- **Dynamic Version Banner**: CLI banner and dashboard header now display the crate version automatically.
 
 </details>
 
 <details>
-<summary>Previous (v0.3.1 — Hardening)</summary>
+<summary>Previous (v0.3.1: Hardening)</summary>
 
-- **Shared HTTP Client** — Replaced per-call `reqwest::Client::new()` with a pooled static client. Enables HTTP/2 connection reuse, TLS session resumption, and 30s request timeouts.
-- **Circuit Breaker Config** — `circuit_breaker_max_crashes`, `circuit_breaker_window_secs`, and `request_timeout_secs` are now configurable in `[security]` (previously hardcoded).
-- **Env-Var Expansion Fix** — `${ENV_VAR}` expansion now uses a single-pass cursor instead of a `while`-loop, preventing infinite loops if a resolved value itself contains `${`.
-- **Rate Limiter Memory Fix** — Stale client IP entries are now pruned every 100 checks (entries idle >5 min), preventing unbounded HashMap growth.
+- **Shared HTTP Client**: Replaced per-call `reqwest::Client::new()` with a pooled static client. Enables HTTP/2 connection reuse, TLS session resumption, and 30s request timeouts.
+- **Circuit Breaker Config**: `circuit_breaker_max_crashes`, `circuit_breaker_window_secs`, and `request_timeout_secs` are now configurable in `[security]` (previously hardcoded).
+- **Env-Var Expansion Fix**: `${ENV_VAR}` expansion now uses a single-pass cursor instead of a `while`-loop, preventing infinite loops if a resolved value itself contains `${`.
+- **Rate Limiter Memory Fix**: Stale client IP entries are now pruned every 100 checks (entries idle >5 min), preventing unbounded HashMap growth.
 
 </details>
 

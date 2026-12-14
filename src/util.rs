@@ -4,35 +4,35 @@
 
 /// Match a pattern against a string using glob-style matching.
 /// Supports `*` (match any sequence of characters) and `?` (match a single character).
+/// Uses an iterative two-pointer algorithm with O(P * T) worst-case time and zero recursion.
 pub fn glob_match(pattern: &str, text: &str) -> bool {
-    let pattern_chars: Vec<char> = pattern.chars().collect();
-    let text_chars: Vec<char> = text.chars().collect();
-    glob_match_recursive(&pattern_chars, &text_chars, 0, 0)
-}
+    let p: Vec<char> = pattern.chars().collect();
+    let t: Vec<char> = text.chars().collect();
+    let (mut pi, mut ti) = (0usize, 0usize);
+    let (mut star_pi, mut star_ti) = (None, 0usize);
 
-fn glob_match_recursive(pattern: &[char], text: &[char], pi: usize, ti: usize) -> bool {
-    if pi == pattern.len() && ti == text.len() {
-        return true;
-    }
-    if pi == pattern.len() {
-        return false;
-    }
-    if pattern[pi] == '*' {
-        // Match zero or more characters
-        for i in ti..=text.len() {
-            if glob_match_recursive(pattern, text, pi + 1, i) {
-                return true;
-            }
+    while ti < t.len() {
+        if pi < p.len() && (p[pi] == '?' || p[pi] == t[ti]) {
+            pi += 1;
+            ti += 1;
+        } else if pi < p.len() && p[pi] == '*' {
+            star_pi = Some(pi);
+            star_ti = ti;
+            pi += 1;
+        } else if let Some(sp) = star_pi {
+            pi = sp + 1;
+            star_ti += 1;
+            ti = star_ti;
+        } else {
+            return false;
         }
-        return false;
     }
-    if ti == text.len() {
-        return false;
+
+    while pi < p.len() && p[pi] == '*' {
+        pi += 1;
     }
-    if pattern[pi] == '?' || pattern[pi] == text[ti] {
-        return glob_match_recursive(pattern, text, pi + 1, ti + 1);
-    }
-    false
+
+    pi == p.len()
 }
 
 /// Generate ISO 8601 timestamp without chrono dependency.
@@ -108,6 +108,10 @@ mod tests {
         assert!(glob_match("?ello", "hello"));
         assert!(!glob_match("?ello", "jello_world"));
         assert!(glob_match("delete_*", "delete_users"));
+        assert!(!glob_match(
+            "*a*a*a*a*a*a*a*a*a*b",
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaac"
+        ));
     }
 
     #[test]

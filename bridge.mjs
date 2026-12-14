@@ -22,6 +22,8 @@ import readline from 'readline';
 
 const GATEWAY_URL = process.env.MCPLEX_GATEWAY || process.argv[2] || 'http://127.0.0.1:3100/mcp';
 const API_KEY = process.env.MCPLEX_API_KEY || '';
+const REQUEST_TIMEOUT_MS = Number(process.env.MCPLEX_TIMEOUT_MS) || 30000;
+const MAX_RESPONSE_BYTES = Number(process.env.MCPLEX_MAX_RESPONSE_BYTES) || 10 * 1024 * 1024;
 
 // Set process title for easier identification in task managers
 process.title = 'mcplex-bridge';
@@ -92,9 +94,25 @@ async function callMCPlex(method, jsonrpc, id, params) {
     };
 
     const req = transport.request(options, (res) => {
-      let data = '';
-      res.on('data', (chunk) => (data += chunk));
+      const chunks = [];
+      let totalBytes = 0;
+      let aborted = false;
+
+      res.on('data', (chunk) => {
+        if (aborted) return;
+        totalBytes += chunk.length;
+        if (totalBytes > MAX_RESPONSE_BYTES) {
+          aborted = true;
+          res.destroy();
+          req.destroy();
+          reject(new Error(`MCPlex response exceeded max size of ${MAX_RESPONSE_BYTES} bytes`));
+          return;
+        }
+        chunks.push(chunk);
+      });
       res.on('end', () => {
+        if (aborted) return;
+        const data = Buffer.concat(chunks).toString('utf8');
         // Handle HTTP-level errors (auth failures, rate limits, etc.)
         if (res.statusCode >= 400) {
           reject(new Error(`MCPlex returned HTTP ${res.statusCode}: ${data.slice(0, 200)}`));
@@ -108,6 +126,10 @@ async function callMCPlex(method, jsonrpc, id, params) {
           reject(new Error(`Invalid JSON from MCPlex: ${data.slice(0, 200)}`));
         }
       });
+    });
+
+    req.setTimeout(REQUEST_TIMEOUT_MS, () => {
+      req.destroy(new Error(`Request to MCPlex timed out after ${REQUEST_TIMEOUT_MS}ms`));
     });
 
     req.on('error', (err) => {

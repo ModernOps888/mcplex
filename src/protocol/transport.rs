@@ -23,14 +23,10 @@ use crate::AppState;
 pub async fn start_gateway_server(addr: &str, state: Arc<AppState>) -> anyhow::Result<()> {
     let config = state.config.read().await;
     let has_api_key = config.gateway.api_key.is_some();
-    let api_key = config.gateway.api_key.clone();
     let rate_limit = config.gateway.rate_limit_rps;
-    let api_key_roles: HashMap<String, String> = config
-        .api_keys
-        .iter()
-        .filter(|(_, cfg)| cfg.enabled)
-        .map(|(key, cfg)| (key.clone(), cfg.role.clone()))
-        .collect();
+    let api_key_count = config.api_keys.values().filter(|c| c.enabled).count();
+    let cors_origins = config.gateway.cors_origins.clone();
+    let listen_addr = config.gateway.listen.clone();
     drop(config);
 
     if has_api_key {
@@ -39,15 +35,12 @@ pub async fn start_gateway_server(addr: &str, state: Arc<AppState>) -> anyhow::R
     if rate_limit > 0 {
         info!("🚦 Rate limiting: {} req/s", rate_limit);
     }
-    if !api_key_roles.is_empty() {
+    if api_key_count > 0 {
         info!(
             "🔐 Multi-tenant role binding enabled for {} API key(s)",
-            api_key_roles.len()
+            api_key_count
         );
     }
-
-    // Build rate limiter state
-    let rate_limiter = Arc::new(RateLimiter::new(rate_limit));
 
     let app = Router::new()
         .route("/", get(health_check))
@@ -55,11 +48,18 @@ pub async fn start_gateway_server(addr: &str, state: Arc<AppState>) -> anyhow::R
         .route("/mcp", post(handle_mcp_request))
         .route("/sse", get(handle_sse))
         .layer(axum::middleware::from_fn_with_state(
-            (api_key, api_key_roles, rate_limiter, Arc::clone(&state)),
+            Arc::clone(&state),
             auth_and_rate_limit_middleware,
         ))
+        .layer(axum::middleware::from_fn(
+            gateway_security_headers_middleware,
+        ))
         .layer(DefaultBodyLimit::max(1024 * 1024))
-        .layer(CorsLayer::permissive())
+        .layer(build_cors_layer(
+            cors_origins,
+            Some(listen_addr),
+            Arc::clone(&state),
+        ))
         .with_state(state);
 
     let listener = tokio::net::TcpListener::bind(addr).await?;
@@ -144,10 +144,10 @@ async fn handle_mcp_request(
         }
         "tools/list" => handle_tools_list(&state, &request, trusted_role.as_deref()).await,
         "tools/call" => handle_tools_call(&state, &request, &headers).await,
-        "resources/list" => handle_resources_list(&state, &request).await,
-        "resources/read" => handle_resources_read(&state, &request).await,
-        "prompts/list" => handle_prompts_list(&state, &request).await,
-        "prompts/get" => handle_prompts_get(&state, &request).await,
+        "resources/list" => handle_resources_list(&state, &request, trusted_role.as_deref()).await,
+        "resources/read" => handle_resources_read(&state, &request, trusted_role.as_deref()).await,
+        "prompts/list" => handle_prompts_list(&state, &request, trusted_role.as_deref()).await,
+        "prompts/get" => handle_prompts_get(&state, &request, trusted_role.as_deref()).await,
         "ping" => JsonRpcResponse::success(request_id.clone(), serde_json::json!({})),
         // Known but unimplemented 2025-06-18 spec methods — return proper
         // JSON-RPC -32601 without noisy WARN logs. Clients like Claude Code
@@ -698,11 +698,29 @@ async fn handle_meta_call_tool(
         .and_then(|a| a.get("arguments"))
         .cloned();
 
-    // Build a real ToolCallParams for the upstream call
+    // Build a real ToolCallParams for the upstream call and validate it
+    // (the outer check only validated `mcplex_call_tool` itself, not inner args)
     let real_params = ToolCallParams {
         name: real_tool_name.clone(),
         arguments: real_arguments,
     };
+
+    if let Err(reason) = validate_tool_call_params(&real_params) {
+        warn!(
+            "🚫 Rejected invalid inner tool call '{}' via mcplex_call_tool: {}",
+            real_tool_name, reason
+        );
+        state.metrics.record_event(EventType::Security {
+            kind: "invalid_tool_call".to_string(),
+            target: Some(real_tool_name.clone()),
+            detail: Some(reason.to_string()),
+        });
+        return JsonRpcResponse::error(
+            request.id.clone(),
+            error_codes::INVALID_PARAMS,
+            &format!("Invalid tool call parameters: {}", reason),
+        );
+    }
 
     info!("🔧 mcplex_call_tool: dispatching '{}'", real_tool_name);
 
@@ -801,11 +819,7 @@ async fn dispatch_real_tool(
             .find_tool_server(&tool_name)
             .or_else(|| Some(srv.to_string()));
         drop(mux);
-        (
-            owner,
-            bare.to_string(),
-            format!("{}/{}", srv, bare),
-        )
+        (owner, bare.to_string(), format!("{}/{}", srv, bare))
     } else {
         let mux = state.multiplexer.read().await;
         let owner = mux.find_tool_server(&tool_name);
@@ -940,12 +954,20 @@ async fn dispatch_real_tool(
 }
 
 /// Handle resources/list — aggregate resources from all upstream servers
-async fn handle_resources_list(state: &AppState, request: &JsonRpcRequest) -> JsonRpcResponse {
+async fn handle_resources_list(
+    state: &AppState,
+    request: &JsonRpcRequest,
+    trusted_role: Option<&str>,
+) -> JsonRpcResponse {
     let multiplexer = state.multiplexer.read().await;
     let all_resources = multiplexer.get_all_resources();
+    let security = state.security.read().await;
 
-    let resource_defs: Vec<ResourceDefinition> =
-        all_resources.iter().map(|r| r.definition.clone()).collect();
+    let resource_defs: Vec<ResourceDefinition> = all_resources
+        .iter()
+        .filter(|r| security.is_server_allowed_for_role(&r.server_name, &r.fqn, trusted_role))
+        .map(|r| r.definition.clone())
+        .collect();
 
     let result = ResourcesListResult {
         resources: resource_defs,
@@ -959,7 +981,11 @@ async fn handle_resources_list(state: &AppState, request: &JsonRpcRequest) -> Js
 }
 
 /// Handle resources/read — forward to the appropriate upstream server
-async fn handle_resources_read(state: &AppState, request: &JsonRpcRequest) -> JsonRpcResponse {
+async fn handle_resources_read(
+    state: &AppState,
+    request: &JsonRpcRequest,
+    trusted_role: Option<&str>,
+) -> JsonRpcResponse {
     let start = std::time::Instant::now();
     let uri = match request
         .params
@@ -992,10 +1018,36 @@ async fn handle_resources_read(state: &AppState, request: &JsonRpcRequest) -> Js
     }
 
     let multiplexer = state.multiplexer.read().await;
+    let security = state.security.read().await;
+    if let Some(srv) = multiplexer.find_resource_server(&uri) {
+        let fqn = format!("{}/{}", srv, uri);
+        if !security.is_server_allowed_for_role(&srv, &fqn, trusted_role) {
+            warn!(
+                "🚫 Resource read blocked by security policy: {} (role: {:?})",
+                fqn, trusted_role
+            );
+            state.metrics.record_event(EventType::Security {
+                kind: "blocked_resource".to_string(),
+                target: Some(fqn.clone()),
+                detail: Some(format!("role={}", trusted_role.unwrap_or("none"))),
+            });
+            security.audit_blocked_call(&fqn, "security_policy");
+            return JsonRpcResponse::error(
+                request.id.clone(),
+                -32001,
+                &format!("Resource '{}' is not allowed by security policy", uri),
+            );
+        }
+    } else if trusted_role.is_none() && state.config.read().await.security.enable_rbac {
+        return JsonRpcResponse::error(
+            request.id.clone(),
+            -32001,
+            &format!("Resource '{}' is not allowed by security policy", uri),
+        );
+    }
 
     match multiplexer.read_resource(&uri).await {
         Ok(result) => {
-            let security = state.security.read().await;
             security.audit_access("resource_read", &uri, start.elapsed().as_millis() as u64);
             JsonRpcResponse::success(request.id.clone(), result)
         }
@@ -1011,12 +1063,20 @@ async fn handle_resources_read(state: &AppState, request: &JsonRpcRequest) -> Js
 }
 
 /// Handle prompts/list — aggregate prompts from all upstream servers
-async fn handle_prompts_list(state: &AppState, request: &JsonRpcRequest) -> JsonRpcResponse {
+async fn handle_prompts_list(
+    state: &AppState,
+    request: &JsonRpcRequest,
+    trusted_role: Option<&str>,
+) -> JsonRpcResponse {
     let multiplexer = state.multiplexer.read().await;
     let all_prompts = multiplexer.get_all_prompts();
+    let security = state.security.read().await;
 
-    let prompt_defs: Vec<PromptDefinition> =
-        all_prompts.iter().map(|p| p.definition.clone()).collect();
+    let prompt_defs: Vec<PromptDefinition> = all_prompts
+        .iter()
+        .filter(|p| security.is_server_allowed_for_role(&p.server_name, &p.fqn, trusted_role))
+        .map(|p| p.definition.clone())
+        .collect();
 
     let result = PromptsListResult {
         prompts: prompt_defs,
@@ -1030,7 +1090,11 @@ async fn handle_prompts_list(state: &AppState, request: &JsonRpcRequest) -> Json
 }
 
 /// Handle prompts/get — forward to the appropriate upstream server
-async fn handle_prompts_get(state: &AppState, request: &JsonRpcRequest) -> JsonRpcResponse {
+async fn handle_prompts_get(
+    state: &AppState,
+    request: &JsonRpcRequest,
+    trusted_role: Option<&str>,
+) -> JsonRpcResponse {
     let start = std::time::Instant::now();
     let (name, arguments) = match request.params.as_ref() {
         Some(params) => {
@@ -1056,10 +1120,36 @@ async fn handle_prompts_get(state: &AppState, request: &JsonRpcRequest) -> JsonR
     };
 
     let multiplexer = state.multiplexer.read().await;
+    let security = state.security.read().await;
+    if let Some(srv) = multiplexer.find_prompt_server(&name) {
+        let fqn = format!("{}/{}", srv, name);
+        if !security.is_server_allowed_for_role(&srv, &fqn, trusted_role) {
+            warn!(
+                "🚫 Prompt get blocked by security policy: {} (role: {:?})",
+                fqn, trusted_role
+            );
+            state.metrics.record_event(EventType::Security {
+                kind: "blocked_prompt".to_string(),
+                target: Some(fqn.clone()),
+                detail: Some(format!("role={}", trusted_role.unwrap_or("none"))),
+            });
+            security.audit_blocked_call(&fqn, "security_policy");
+            return JsonRpcResponse::error(
+                request.id.clone(),
+                -32001,
+                &format!("Prompt '{}' is not allowed by security policy", name),
+            );
+        }
+    } else if trusted_role.is_none() && state.config.read().await.security.enable_rbac {
+        return JsonRpcResponse::error(
+            request.id.clone(),
+            -32001,
+            &format!("Prompt '{}' is not allowed by security policy", name),
+        );
+    }
 
     match multiplexer.get_prompt(&name, &arguments).await {
         Ok(result) => {
-            let security = state.security.read().await;
             security.audit_access("prompt_get", &name, start.elapsed().as_millis() as u64);
             JsonRpcResponse::success(request.id.clone(), result)
         }
@@ -1078,16 +1168,19 @@ async fn handle_prompts_get(state: &AppState, request: &JsonRpcRequest) -> JsonR
 // Authentication & Rate Limiting Middleware
 // ─────────────────────────────────────────────
 
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::RwLock;
 use std::time::Instant;
 
+const MAX_RATE_LIMIT_BUCKETS: usize = 10_000;
+
 /// Simple in-memory rate limiter using token bucket per client IP.
 ///
-/// Includes periodic cleanup of stale entries to prevent unbounded
-/// memory growth from transient clients.
+/// Includes periodic cleanup of stale entries and a hard bucket cap
+/// to prevent unbounded memory growth from transient clients.
 pub struct RateLimiter {
-    /// Max requests per second (0 = unlimited)
-    rps: u32,
+    /// Max requests per second (0 = unlimited) — atomic for hot-reload updates
+    rps: AtomicU32,
     /// Buckets per client IP
     buckets: RwLock<HashMap<String, TokenBucket>>,
     /// Counter for triggering periodic cleanup
@@ -1097,17 +1190,19 @@ pub struct RateLimiter {
 struct TokenBucket {
     tokens: f64,
     last_refill: Instant,
-    max_tokens: f64,
-    refill_rate: f64, // tokens per second
 }
 
 impl RateLimiter {
     pub fn new(rps: u32) -> Self {
         Self {
-            rps,
+            rps: AtomicU32::new(rps),
             buckets: RwLock::new(HashMap::new()),
             check_count: std::sync::atomic::AtomicU64::new(0),
         }
+    }
+
+    pub fn set_rps(&self, rps: u32) {
+        self.rps.store(rps, Ordering::Relaxed);
     }
 
     /// Check if a request from this client should be allowed.
@@ -1115,35 +1210,46 @@ impl RateLimiter {
     /// Every 100 checks, stale entries (no activity in >5 min) are
     /// pruned to prevent unbounded memory growth from transient clients.
     pub fn check(&self, client_id: &str) -> bool {
-        if self.rps == 0 {
+        let current_rps = self.rps.load(Ordering::Relaxed);
+        if current_rps == 0 {
             return true; // Unlimited
         }
 
         // Periodic cleanup: prune stale entries every 100 checks
-        let count = self
-            .check_count
-            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let count = self.check_count.fetch_add(1, Ordering::Relaxed);
         if count % 100 == 99 {
             self.cleanup_stale_entries();
         }
 
-        let max_tokens = self.rps as f64 * 2.0; // Allow burst of 2x
-        let refill_rate = self.rps as f64;
+        let max_tokens = current_rps as f64 * 2.0; // Allow burst of 2x
+        let refill_rate = current_rps as f64;
 
         if let Ok(mut buckets) = self.buckets.write() {
+            let now = Instant::now();
+            if !buckets.contains_key(client_id) && buckets.len() >= MAX_RATE_LIMIT_BUCKETS {
+                const STALE_THRESHOLD: std::time::Duration = std::time::Duration::from_secs(300);
+                buckets.retain(|_, b| now.duration_since(b.last_refill) < STALE_THRESHOLD);
+                if buckets.len() >= MAX_RATE_LIMIT_BUCKETS {
+                    if let Some(oldest_key) = buckets
+                        .iter()
+                        .min_by_key(|(_, b)| b.last_refill)
+                        .map(|(k, _)| k.clone())
+                    {
+                        buckets.remove(&oldest_key);
+                    }
+                }
+            }
+
             let bucket = buckets
                 .entry(client_id.to_string())
                 .or_insert_with(|| TokenBucket {
                     tokens: max_tokens,
-                    last_refill: Instant::now(),
-                    max_tokens,
-                    refill_rate,
+                    last_refill: now,
                 });
 
             // Refill tokens based on elapsed time
-            let now = Instant::now();
             let elapsed = now.duration_since(bucket.last_refill).as_secs_f64();
-            bucket.tokens = (bucket.tokens + elapsed * bucket.refill_rate).min(bucket.max_tokens);
+            bucket.tokens = (bucket.tokens + elapsed * refill_rate).min(max_tokens);
             bucket.last_refill = now;
 
             // Try to consume a token
@@ -1248,19 +1354,107 @@ pub(crate) fn extract_api_key(request: &axum::extract::Request) -> Option<String
         })
 }
 
-/// Middleware state: (gateway API key, API-key→role map, rate limiter, app state)
-type AuthState = (
-    Option<String>,
-    HashMap<String, String>,
-    Arc<RateLimiter>,
-    Arc<AppState>,
-);
+pub(crate) fn is_loopback_origin(origin: &str) -> bool {
+    let rest = if let Some(r) = origin.strip_prefix("http://") {
+        r
+    } else if let Some(r) = origin.strip_prefix("https://") {
+        r
+    } else {
+        return false;
+    };
+    if rest.is_empty() || rest.contains(['/', '?', '#', '@']) {
+        return false;
+    }
+    if let Some(bracket_rest) = rest.strip_prefix("[::1]") {
+        if bracket_rest.is_empty() {
+            return true;
+        }
+        return bracket_rest
+            .strip_prefix(':')
+            .map(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()))
+            .unwrap_or(false);
+    }
+    let host = if let Some((h, port)) = rest.split_once(':') {
+        if port.is_empty() || !port.chars().all(|c| c.is_ascii_digit()) {
+            return false;
+        }
+        h
+    } else {
+        rest
+    };
+    matches!(host, "localhost" | "127.0.0.1")
+}
 
-/// Combined auth + rate limit middleware
+pub(crate) fn build_cors_layer(
+    allowed_origins: Vec<String>,
+    listen_addr: Option<String>,
+    state: Arc<AppState>,
+) -> CorsLayer {
+    use axum::http::{header, HeaderName, Method};
+    use tower_http::cors::AllowOrigin;
+
+    CorsLayer::new()
+        .allow_origin(AllowOrigin::predicate(move |origin: &HeaderValue, _| {
+            let Ok(origin_str) = origin.to_str() else {
+                return false;
+            };
+            if is_loopback_origin(origin_str) {
+                return true;
+            }
+            if let Ok(cfg) = state.config.try_read() {
+                if cfg.gateway.cors_origins.iter().any(|o| o == origin_str) {
+                    return true;
+                }
+            } else if allowed_origins.iter().any(|o| o == origin_str) {
+                return true;
+            }
+            if let Some(ref addr) = listen_addr {
+                if !addr.starts_with("0.0.0.0")
+                    && !addr.starts_with("[::]")
+                    && (origin_str == format!("http://{}", addr)
+                        || origin_str == format!("https://{}", addr))
+                {
+                    return true;
+                }
+            }
+            false
+        }))
+        .allow_methods([Method::GET, Method::POST, Method::OPTIONS])
+        .allow_headers([
+            header::AUTHORIZATION,
+            header::CONTENT_TYPE,
+            HeaderName::from_static("x-api-key"),
+        ])
+}
+
+async fn gateway_security_headers_middleware(
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    let mut response = next.run(request).await;
+    let headers = response.headers_mut();
+    headers.insert(
+        axum::http::header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static("default-src 'none'; frame-ancestors 'none'"),
+    );
+    headers.insert(
+        axum::http::header::X_FRAME_OPTIONS,
+        HeaderValue::from_static("DENY"),
+    );
+    headers.insert(
+        axum::http::header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    headers.insert(
+        axum::http::header::REFERRER_POLICY,
+        HeaderValue::from_static("no-referrer"),
+    );
+    response
+}
+
+/// Combined auth + rate limit middleware (reads keys/roles dynamically for hot-reload)
 async fn auth_and_rate_limit_middleware(
-    axum::extract::State((api_key, api_key_roles, rate_limiter, app_state)): axum::extract::State<
-        AuthState,
-    >,
+    axum::extract::State(app_state): axum::extract::State<Arc<AppState>>,
     mut request: axum::extract::Request,
     next: axum::middleware::Next,
 ) -> axum::response::Response {
@@ -1274,23 +1468,36 @@ async fn auth_and_rate_limit_middleware(
         return next.run(request).await;
     }
 
-    let auth_required = api_key.is_some() || !api_key_roles.is_empty();
+    let (api_key, enabled_keys): (Option<String>, Vec<(String, String)>) = {
+        let cfg = app_state.config.read().await;
+        let keys = cfg
+            .api_keys
+            .iter()
+            .filter(|(_, c)| c.enabled)
+            .map(|(k, c)| (k.clone(), c.role.clone()))
+            .collect();
+        (cfg.gateway.api_key.clone(), keys)
+    };
+
+    let auth_required = api_key.is_some() || !enabled_keys.is_empty();
     let mut trusted_role: Option<String> = None;
 
-    // Check API key(s) if configured
+    // Check API key(s) in constant time across all configured keys (no early exit)
     if auth_required {
         let provided_key = extract_api_key(&request);
         let mut authorized = false;
 
         if let Some(ref key) = provided_key {
-            if let Some(role) = api_key_roles.get(key) {
-                authorized = true;
-                trusted_role = Some(role.clone());
+            for (expected, role) in &enabled_keys {
+                if constant_time_eq(key, expected) {
+                    authorized = true;
+                    trusted_role = Some(role.clone());
+                }
             }
 
-            if !authorized {
-                if let Some(ref expected_key) = api_key {
-                    authorized = constant_time_eq(key, expected_key);
+            if let Some(ref expected_key) = api_key {
+                if constant_time_eq(key, expected_key) {
+                    authorized = true;
                 }
             }
         }
@@ -1337,7 +1544,7 @@ async fn auth_and_rate_limit_middleware(
         })
         .unwrap_or_else(|| "unknown".to_string());
 
-    if !rate_limiter.check(&client_id) {
+    if !app_state.rate_limiter.check(&client_id) {
         warn!("🚦 Rate limited request from {}", client_id);
         app_state.metrics.record_event(EventType::Security {
             kind: "rate_limited".to_string(),
@@ -1427,5 +1634,25 @@ mod tests {
         assert!(is_valid_tool_name("my-server.v2/tool_1"));
         assert!(!is_valid_tool_name("tool name"));
         assert!(!is_valid_tool_name("tool<script>"));
+    }
+
+    #[test]
+    fn test_is_loopback_origin() {
+        assert!(is_loopback_origin("http://localhost:3100"));
+        assert!(is_loopback_origin("https://127.0.0.1:9090"));
+        assert!(is_loopback_origin("http://[::1]:9090"));
+        assert!(!is_loopback_origin("http://localhost.evil.com"));
+        assert!(!is_loopback_origin("https://evil.com"));
+        assert!(!is_loopback_origin("http://127.0.0.1@evil.com"));
+    }
+
+    #[test]
+    fn test_rate_limiter_caps_buckets() {
+        let limiter = RateLimiter::new(10);
+        for i in 0..10_500 {
+            let _ = limiter.check(&format!("10.0.{}.{}", i / 256, i % 256));
+        }
+        let len = limiter.buckets.read().unwrap().len();
+        assert!(len <= MAX_RATE_LIMIT_BUCKETS);
     }
 }

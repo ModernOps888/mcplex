@@ -33,6 +33,7 @@ pub struct AppState {
     pub security: RwLock<SecurityEngine>,
     pub router: RwLock<Box<dyn ToolRouter + Send + Sync>>,
     pub cache: ToolCache,
+    pub rate_limiter: std::sync::Arc<crate::protocol::transport::RateLimiter>,
     /// v0.4.0: AgentLens bridge for forwarding events to timeline UI (opt-in)
     pub agentlens: Option<std::sync::Arc<AgentLensBridge>>,
 }
@@ -200,6 +201,10 @@ async fn run() -> anyhow::Result<()> {
         info!("🔗 AgentLens bridge active — forwarding events to timeline UI");
     }
 
+    let rate_limiter = std::sync::Arc::new(crate::protocol::transport::RateLimiter::new(
+        app_config.gateway.rate_limit_rps,
+    ));
+
     // Build shared state
     let state = Arc::new(AppState {
         config: RwLock::new(app_config.clone()),
@@ -208,6 +213,7 @@ async fn run() -> anyhow::Result<()> {
         security: RwLock::new(security),
         router: RwLock::new(router),
         cache,
+        rate_limiter,
         agentlens,
     });
 

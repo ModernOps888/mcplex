@@ -4,7 +4,7 @@ This directory contains ready-to-use configuration examples for common MCPlex se
 
 | File | Description |
 |------|-------------|
-| [`minimal.toml`](minimal.toml) | Simplest possible config — one server, no auth |
+| [`minimal.toml`](minimal.toml) | Simplest possible config: one server, no auth |
 | [`dev-team.toml`](dev-team.toml) | Multi-server setup with RBAC for a dev team |
 | [`production.toml`](production.toml) | Production-hardened with caching, rate limits, and audit logs |
 

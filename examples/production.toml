@@ -108,19 +108,20 @@ ttl_seconds = 300
 max_entries = 2000
 
 # ── Multi-Tenant API Keys ──
+# Uncomment and supply keys via environment variables (never commit real secrets).
 
-[api_keys."sk-team-frontend-abc123"]
-role = "developer"
-description = "Frontend team"
+# [api_keys."${MCPLEX_FRONTEND_KEY}"]
+# role = "developer"
+# description = "Frontend team"
 
-[api_keys."sk-team-backend-def456"]
-role = "developer"
-description = "Backend team"
+# [api_keys."${MCPLEX_BACKEND_KEY}"]
+# role = "developer"
+# description = "Backend team"
 
-[api_keys."sk-readonly-viewer-ghi789"]
-role = "readonly"
-description = "Read-only monitoring"
+# [api_keys."${MCPLEX_READONLY_KEY}"]
+# role = "readonly"
+# description = "Read-only monitoring"
 
-[api_keys."sk-admin-lead-xyz000"]
-role = "admin"
-description = "Platform admin"
+# [api_keys."${MCPLEX_ADMIN_KEY}"]
+# role = "admin"
+# description = "Platform admin"

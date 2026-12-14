@@ -36,6 +36,27 @@ impl AllowlistEngine {
         self.is_allowed_for_role(tool_fqn, None, false)
     }
 
+    /// Check if `role` satisfies per-server `allowed_roles` for `server_name`.
+    pub fn is_server_role_allowed(
+        &self,
+        server_name: &str,
+        role: Option<&str>,
+        rbac_enabled: bool,
+    ) -> bool {
+        if !rbac_enabled {
+            return true;
+        }
+        for rule in &self.rules {
+            if rule.server_name == server_name && !rule.allowed_roles.is_empty() {
+                match role {
+                    Some(r) if rule.allowed_roles.iter().any(|allowed| allowed == r) => {}
+                    _ => return false,
+                }
+            }
+        }
+        true
+    }
+
     /// Check if a tool is allowed by the allowlist/blocklist and per-server allowed_roles rules
     pub fn is_allowed_for_role(
         &self,

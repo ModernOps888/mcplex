@@ -35,6 +35,7 @@ pub struct StdioConnection {
     request_timeout: Duration,
     _reader_handle: tokio::task::JoinHandle<()>,
     _child_handle: tokio::task::JoinHandle<()>,
+    _stderr_handle: Option<tokio::task::JoinHandle<()>>,
 }
 
 impl StdioConnection {
@@ -109,7 +110,7 @@ impl StdioConnection {
         let server_name = config.name.clone();
 
         // Drain child stderr in the background so the OS pipe buffer never fills and deadlocks
-        if let Some(stderr) = stderr {
+        let _stderr_handle = stderr.map(|stderr| {
             let name_for_stderr = server_name.clone();
             tokio::spawn(async move {
                 let mut lines = BufReader::new(stderr).lines();
@@ -120,8 +121,8 @@ impl StdioConnection {
                         "stdio server stderr"
                     );
                 }
-            });
-        }
+            })
+        });
 
         // Start the background reader task
         let pending_for_reader = Arc::clone(&pending);
@@ -170,6 +171,7 @@ impl StdioConnection {
             request_timeout,
             _reader_handle,
             _child_handle,
+            _stderr_handle,
         };
 
         // ── MCP Handshake ──────────────────────────────────
@@ -349,6 +351,18 @@ impl StdioConnection {
     fn remove_pending(&self, id: i64) {
         if let Ok(mut map) = self.pending.lock() {
             map.remove(&id);
+        }
+    }
+}
+
+impl Drop for StdioConnection {
+    fn drop(&mut self) {
+        self._reader_handle.abort();
+        // Aborting the child wait task drops the `Child` handle, which kills
+        // the subprocess immediately because `kill_on_drop(true)` is set.
+        self._child_handle.abort();
+        if let Some(ref handle) = self._stderr_handle {
+            handle.abort();
         }
     }
 }

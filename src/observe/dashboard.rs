@@ -3,15 +3,15 @@
 
 use axum::{
     extract::State,
+    http::HeaderValue,
     response::{Html, IntoResponse},
     routing::get,
     Json, Router,
 };
 use std::sync::Arc;
-use tower_http::cors::CorsLayer;
 use tracing::{info, warn};
 
-use crate::protocol::transport::{constant_time_eq, extract_api_key};
+use crate::protocol::transport::{build_cors_layer, constant_time_eq, extract_api_key};
 use crate::AppState;
 // v0.4.0: Import export module to wire up previously-dead Prometheus endpoint
 use crate::observe::export;
@@ -22,9 +22,15 @@ pub struct DashboardServer;
 impl DashboardServer {
     /// Start the dashboard HTTP server
     pub async fn start(addr: &str, state: Arc<AppState>) -> anyhow::Result<()> {
-        let dashboard_api_key = state.config.read().await.gateway.dashboard_api_key.clone();
+        let (has_key, cors_origins) = {
+            let cfg = state.config.read().await;
+            (
+                cfg.gateway.dashboard_api_key.is_some(),
+                cfg.gateway.cors_origins.clone(),
+            )
+        };
 
-        if dashboard_api_key.is_none() {
+        if !has_key {
             warn!(
                 "📊 Dashboard has no api_key configured — it is unauthenticated. \
                  Bind it to localhost only, or set gateway.dashboard_api_key."
@@ -41,10 +47,17 @@ impl DashboardServer {
             // v0.4.0: Prometheus-compatible metrics endpoint (was defined but never mounted)
             .route("/api/prometheus", get(api_prometheus))
             .layer(axum::middleware::from_fn_with_state(
-                dashboard_api_key,
+                Arc::clone(&state),
                 dashboard_auth_middleware,
             ))
-            .layer(CorsLayer::permissive())
+            .layer(axum::middleware::from_fn(
+                dashboard_security_headers_middleware,
+            ))
+            .layer(build_cors_layer(
+                cors_origins,
+                Some(addr.to_string()),
+                Arc::clone(&state),
+            ))
             .with_state(state);
 
         let listener = tokio::net::TcpListener::bind(addr).await?;
@@ -55,13 +68,38 @@ impl DashboardServer {
     }
 }
 
-///// Gate dashboard `/api/*` routes behind `gateway.dashboard_api_key` when configured.
-/// Exempt `GET /` (the static HTML shell) from header-only lockout so a browser
-/// can load the dashboard UI without being blocked on initial navigation.
-/// No-op (all requests pass through) when the key is unset, matching the
-/// pre-existing default of an open dashboard for local/dev use.
+async fn dashboard_security_headers_middleware(
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    let mut response = next.run(request).await;
+    let headers = response.headers_mut();
+    headers.insert(
+        axum::http::header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static(
+            "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'",
+        ),
+    );
+    headers.insert(
+        axum::http::header::X_FRAME_OPTIONS,
+        HeaderValue::from_static("DENY"),
+    );
+    headers.insert(
+        axum::http::header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    headers.insert(
+        axum::http::header::REFERRER_POLICY,
+        HeaderValue::from_static("no-referrer"),
+    );
+    response
+}
+
+/// Gate dashboard `/api/*` routes behind `gateway.dashboard_api_key` when configured.
+/// Reads the key dynamically from `state.config` so hot-reload updates take effect immediately.
+/// Exempt `GET /` (the static HTML shell) so a browser can load the UI and prompt for the key.
 async fn dashboard_auth_middleware(
-    State(expected_key): State<Option<String>>,
+    State(state): State<Arc<AppState>>,
     request: axum::extract::Request,
     next: axum::middleware::Next,
 ) -> axum::response::Response {
@@ -69,6 +107,7 @@ async fn dashboard_auth_middleware(
         return next.run(request).await;
     }
 
+    let expected_key = state.config.read().await.gateway.dashboard_api_key.clone();
     let Some(expected_key) = expected_key else {
         return next.run(request).await;
     };
@@ -178,9 +217,6 @@ const DASHBOARD_HTML: &str = r##"<!DOCTYPE html>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>MCPlex Dashboard — MCP Smart Gateway</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
     <style>
         :root {
             --bg-primary: #05080f;
@@ -212,7 +248,7 @@ const DASHBOARD_HTML: &str = r##"<!DOCTYPE html>
         }
         * { margin: 0; padding: 0; box-sizing: border-box; }
         body {
-            font-family: 'Inter', system-ui, -apple-system, sans-serif;
+            font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
             background: var(--bg-primary);
             color: var(--text-primary);
             min-height: 100vh;
@@ -667,6 +703,56 @@ const DASHBOARD_HTML: &str = r##"<!DOCTYPE html>
         .mp-anthropic { background: rgba(245,158,11,0.12); color: #f59e0b; }
         .mp-google  { background: rgba(59,130,246,0.12); color: #3b82f6; }
         .mp-deepseek { background: rgba(6,182,212,0.12); color: #06b6d4; }
+        .mono, .header .version, .refresh-hint, .section-header .count, .event-time, .event-detail .latency {
+            font-family: ui-monospace, 'Cascadia Code', 'JetBrains Mono', Consolas, monospace;
+        }
+        .auth-btn {
+            background: rgba(56, 72, 104, 0.25);
+            color: var(--text-secondary);
+            border: 1px solid var(--border);
+            border-radius: 16px;
+            padding: 0.3rem 0.75rem;
+            font-size: 0.75rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+        .auth-btn:hover { color: var(--text-primary); border-color: var(--accent); }
+        .auth-banner {
+            position: relative;
+            z-index: 2;
+            background: rgba(245, 158, 11, 0.1);
+            border-bottom: 1px solid rgba(245, 158, 11, 0.3);
+            padding: 0.65rem 2rem;
+            display: none;
+            align-items: center;
+            gap: 0.75rem;
+            flex-wrap: wrap;
+            font-size: 0.82rem;
+            color: var(--text-primary);
+        }
+        .auth-banner.visible { display: flex; }
+        .auth-input {
+            background: var(--bg-secondary);
+            border: 1px solid var(--border);
+            color: var(--text-primary);
+            border-radius: 8px;
+            padding: 0.35rem 0.75rem;
+            font-size: 0.8rem;
+            min-width: 240px;
+            outline: none;
+        }
+        .auth-input:focus { border-color: var(--accent); }
+        .auth-submit {
+            background: var(--accent);
+            color: #05080f;
+            border: none;
+            border-radius: 8px;
+            padding: 0.38rem 0.85rem;
+            font-size: 0.78rem;
+            font-weight: 700;
+            cursor: pointer;
+        }
         .mp-xai     { background: rgba(139,92,246,0.12); color: #8b5cf6; }
         .mp-meta    { background: rgba(236,72,153,0.12); color: #ec4899; }
         .model-name { font-weight: 600; color: var(--text-primary); flex: 1; }
@@ -681,6 +767,7 @@ const DASHBOARD_HTML: &str = r##"<!DOCTYPE html>
             <span class="version">v__MCPLEX_VERSION__</span>
         </div>
         <div class="header-right">
+            <button class="auth-btn" id="api-key-btn" type="button" title="Configure dashboard API key">🔑 API Key</button>
             <span class="refresh-hint" id="last-update">—</span>
             <div class="status-pill" id="security-pill" title="Security posture">
                 🛡️ <span id="security-status">…</span>
@@ -690,6 +777,12 @@ const DASHBOARD_HTML: &str = r##"<!DOCTYPE html>
                 Online · <span id="uptime">0s</span>
             </div>
         </div>
+    </div>
+    <div class="auth-banner" id="auth-banner">
+        <span>🔒 Dashboard authentication required. Enter your <code>dashboard_api_key</code>:</span>
+        <input class="auth-input" id="auth-key-input" type="password" placeholder="Bearer API key" autocomplete="off">
+        <button class="auth-submit" id="auth-save-btn" type="button">Save Key</button>
+        <button class="auth-btn" id="auth-clear-btn" type="button">Clear</button>
     </div>
     <div class="container">
         <div class="metrics-grid" id="metrics-grid"></div>
@@ -743,18 +836,21 @@ const DASHBOARD_HTML: &str = r##"<!DOCTYPE html>
                 <span class="count">Frontier Models</span>
             </div>
             <div class="models-grid">
-                <div class="model-row"><span class="model-provider mp-openai">OpenAI</span><span class="model-name">GPT-6 Astra</span><span class="model-tier">Flagship (1M)</span></div>
-                <div class="model-row"><span class="model-provider mp-openai">OpenAI</span><span class="model-name">GPT-6.1 Sol</span><span class="model-tier">Coding &amp; Systems (1M)</span></div>
-                <div class="model-row"><span class="model-provider mp-openai">OpenAI</span><span class="model-name">o3 / o3-mini</span><span class="model-tier">Deep Reasoning</span></div>
+                <div class="model-row"><span class="model-provider mp-openai">OpenAI</span><span class="model-name">GPT-6.3 Astra</span><span class="model-tier">Flagship (1M)</span></div>
+                <div class="model-row"><span class="model-provider mp-openai">OpenAI</span><span class="model-name">GPT-6.2 Sol</span><span class="model-tier">Coding &amp; Systems (1M)</span></div>
+                <div class="model-row"><span class="model-provider mp-openai">OpenAI</span><span class="model-name">GPT-6.1 Terra</span><span class="model-tier">Balanced (400K)</span></div>
+                <div class="model-row"><span class="model-provider mp-openai">OpenAI</span><span class="model-name">GPT-6 Luna</span><span class="model-tier">Fast Economy</span></div>
+                <div class="model-row"><span class="model-provider mp-anthropic">Anthropic</span><span class="model-name">Claude Fable 5.2</span><span class="model-tier">Extended Horizon (1M)</span></div>
+                <div class="model-row"><span class="model-provider mp-anthropic">Anthropic</span><span class="model-name">Claude Mythos 5.2</span><span class="model-tier">Frontier Synthesis</span></div>
                 <div class="model-row"><span class="model-provider mp-anthropic">Anthropic</span><span class="model-name">Claude Opus 5.5</span><span class="model-tier">Frontier Agentic (500K)</span></div>
                 <div class="model-row"><span class="model-provider mp-anthropic">Anthropic</span><span class="model-name">Claude Sonnet 5.5</span><span class="model-tier">High-Speed Code (400K)</span></div>
                 <div class="model-row"><span class="model-provider mp-anthropic">Anthropic</span><span class="model-name">Claude Haiku 5.5</span><span class="model-tier">Low-Latency (200K)</span></div>
-                <div class="model-row"><span class="model-provider mp-google">Google</span><span class="model-name">Gemini 4 Argon</span><span class="model-tier">Frontier (2M)</span></div>
-                <div class="model-row"><span class="model-provider mp-google">Google</span><span class="model-name">Gemini 3.8 Pro</span><span class="model-tier">Multimodal (2M)</span></div>
+                <div class="model-row"><span class="model-provider mp-google">Google</span><span class="model-name">Gemini 4 Carbon</span><span class="model-tier">Frontier (2M)</span></div>
+                <div class="model-row"><span class="model-provider mp-google">Google</span><span class="model-name">Gemini 4 Neon</span><span class="model-tier">Multimodal Speed (2M)</span></div>
                 <div class="model-row"><span class="model-provider mp-google">Google</span><span class="model-name">Gemini 3.8 Flash</span><span class="model-tier">High-Throughput (1M)</span></div>
-                <div class="model-row"><span class="model-provider mp-deepseek">DeepSeek</span><span class="model-name">DeepSeek V3 / R1</span><span class="model-tier">Open Frontier</span></div>
+                <div class="model-row"><span class="model-provider mp-deepseek">DeepSeek</span><span class="model-name">DeepSeek V4 Pro</span><span class="model-tier">Open Frontier</span></div>
                 <div class="model-row"><span class="model-provider mp-xai">xAI</span><span class="model-name">Grok 4.7</span><span class="model-tier">Real-Time Reasoning</span></div>
-                <div class="model-row"><span class="model-provider mp-meta">Meta</span><span class="model-name">Llama 3.3 70B</span><span class="model-tier">Open Weights</span></div>
+                <div class="model-row"><span class="model-provider mp-meta">Meta</span><span class="model-name">Llama 4</span><span class="model-tier">Open Weights</span></div>
             </div>
         </div>
     </div>
@@ -774,6 +870,60 @@ const DASHBOARD_HTML: &str = r##"<!DOCTYPE html>
     </footer>
     <script>
         let prevCounters = {};
+        const API_KEY_STORAGE = 'mcplex_dashboard_api_key';
+
+        function getStoredApiKey() {
+            try { return localStorage.getItem(API_KEY_STORAGE) || ''; } catch (_) { return ''; }
+        }
+
+        function setStoredApiKey(key) {
+            try {
+                if (key) localStorage.setItem(API_KEY_STORAGE, key);
+                else localStorage.removeItem(API_KEY_STORAGE);
+            } catch (_) {}
+        }
+
+        function showAuthBanner(show) {
+            const banner = document.getElementById('auth-banner');
+            if (banner) banner.classList.toggle('visible', !!show);
+        }
+
+        async function dashFetch(url) {
+            const headers = {};
+            const key = getStoredApiKey();
+            if (key) headers['Authorization'] = `Bearer ${key}`;
+            const res = await fetch(url, { headers });
+            if (res.status === 401) {
+                showAuthBanner(true);
+                throw new Error('Unauthorized (401)');
+            }
+            if (!res.ok) {
+                throw new Error(`HTTP ${res.status}`);
+            }
+            showAuthBanner(false);
+            return res.json();
+        }
+
+        document.getElementById('api-key-btn').addEventListener('click', () => {
+            const banner = document.getElementById('auth-banner');
+            banner.classList.toggle('visible');
+            if (banner.classList.contains('visible')) {
+                const inp = document.getElementById('auth-key-input');
+                inp.value = getStoredApiKey();
+                inp.focus();
+            }
+        });
+        document.getElementById('auth-save-btn').addEventListener('click', () => {
+            const val = document.getElementById('auth-key-input').value.trim();
+            setStoredApiKey(val);
+            showAuthBanner(false);
+            fetchData();
+            fetchSecurityPosture();
+        });
+        document.getElementById('auth-clear-btn').addEventListener('click', () => {
+            setStoredApiKey('');
+            document.getElementById('auth-key-input').value = '';
+        });
 
         function escapeHtml(str) {
             return String(str ?? '')
@@ -787,8 +937,8 @@ const DASHBOARD_HTML: &str = r##"<!DOCTYPE html>
         async function fetchData() {
             try {
                 const [metrics, servers] = await Promise.all([
-                    fetch('/api/metrics').then(r => r.json()),
-                    fetch('/api/servers').then(r => r.json()),
+                    dashFetch('/api/metrics'),
+                    dashFetch('/api/servers'),
                 ]);
                 updateMetrics(metrics);
                 updateToolStats(metrics.tools || []);
@@ -950,7 +1100,7 @@ const DASHBOARD_HTML: &str = r##"<!DOCTYPE html>
 
         async function fetchSecurityPosture() {
             try {
-                const cfg = await fetch('/api/config').then(r => r.json());
+                const cfg = await dashFetch('/api/config');
                 const sec = cfg.security || {};
                 const parts = [];
                 parts.push(sec.rbac_enabled ? 'RBAC ✓' : 'RBAC ✗');
