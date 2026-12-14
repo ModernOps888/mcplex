@@ -5,6 +5,29 @@ All notable changes to MCPlex are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.1] - 2026-12-14
+
+### Fixed
+- **Model Context Window Corrections**: Corrected context window values across `README.md`, `mcplex.toml`, and `src/observe/dashboard.rs` for `GPT-6.1 Terra` (`1.05M`), `GPT-6 Luna` (`1.05M`), `Claude Opus 5.5` (`1M`), `Claude Sonnet 5.5` (`1M`), `Claude Haiku 5.5` (`1M`), `Gemini 4 Carbon` (`1M`), `Gemini 4 Neon` (`1M`), `DeepSeek V4 Pro` (`1M`), `Grok 4.7` (`500K`), and `Llama 4` (`1M (Maverick) / 10M (Scout)`).
+- **MCP Client Matrix**: Replaced non-existent `"Gemini Spark"` client label in `README.md` with `Gemini CLI / Google Antigravity`.
+- **Changelog Sync**: Added `[0.8.0]` and `[0.8.1]` release entries (MCP wire protocol remains `2025-11-25` in the gateway and `bridge.mjs`, noting the newer `2026-07-28` spec).
+
+## [0.8.0] - 2026-12-14
+
+### Security
+- **Resource & Prompt RBAC Enforcement**: Enforced `trusted_role` and per-server `allowed_roles` across `resources/list`, `resources/read`, `prompts/list`, and `prompts/get` in `src/protocol/transport.rs` and `src/security/`.
+- **Supply-Chain CVE Remediation (`Cargo.lock`)**: Updated 130 crates (including `quinn-proto`, `quinn-udp`, `rustls`, `rustls-webpki`, `webpki-roots`, `tokio`, `anyhow`) to resolve all 14 RUSTSEC advisories (`cargo audit --no-fetch`: 0 vulnerabilities).
+- **Origin-Locked CORS & Strict Security Headers**: Replaced `CorsLayer::permissive()` on gateway and dashboard with exact loopback and configured origin validation (`gateway.cors_origins`) and added `Content-Security-Policy`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, and `Referrer-Policy: no-referrer`.
+- **Dashboard Bearer Auth & Offline Font Stack**: Added an in-page API key bar in `src/observe/dashboard.rs` storing `dashboard_api_key` locally and sending `Authorization: Bearer <key>`, and removed external Google Fonts references for strict CSP compliance.
+- **Dynamic Hot-Reload Auth & Rate Limiter**: Updated gateway and dashboard auth middleware to read keys and roles dynamically from `AppState`, with atomic `RateLimiter` RPS updates on config reload.
+- **Input, Memory & Process Hardening**: Validated inner `real_params` in `handle_meta_call_tool`, used constant-time multi-tenant key comparison without short-circuit, replaced recursive glob matching with iterative O(P*T) matching (`src/util.rs`), capped `RateLimiter` buckets at 10,000, escaped env vars in TOML expansion (`src/config.rs`), aborted tasks/killed stdio child processes on `Drop` (`src/protocol/stdio.rs`), fixed audit log rotation off-by-one (`src/security/audit.rs`), and added request timeout + 10MB max response size in `bridge.mjs`.
+
+### Changed
+- **December 2026 Model Horizon**: Updated `README.md`, `mcplex.toml`, and `src/observe/dashboard.rs` to December 2026 frontier models (`GPT-6.3 Astra`, `GPT-6.2 Sol`, `GPT-6.1 Terra`, `GPT-6 Luna`, `Claude Fable 5.2`, `Claude Mythos 5.2`, `Claude Opus 5.5`, `Claude Sonnet 5.5`, `Claude Haiku 5.5`, `Gemini 4 Carbon`, `Gemini 4 Neon`, `Gemini 3.8 Flash`, `DeepSeek V4 Pro`, `Grok 4.7`, `Llama 4`).
+
+### Testing
+- 44 Rust tests passing (`cargo test --all-features`).
+
 ## [0.7.3] — 2026-10-13
 
 ### 🔒 Security & RBAC
@@ -188,6 +211,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CLI with `--config`, `--verbose`, `--listen`, `--dashboard`, and `--check` options
 - MIT licensed
 
+[0.8.1]: https://github.com/ModernOps888/mcplex/compare/v0.8.0...v0.8.1
+[0.8.0]: https://github.com/ModernOps888/mcplex/compare/v0.7.3...v0.8.0
 [0.7.3]: https://github.com/ModernOps888/mcplex/compare/v0.7.2...v0.7.3
 [0.7.2]: https://github.com/ModernOps888/mcplex/compare/v0.7.1...v0.7.2
 [0.7.1]: https://github.com/ModernOps888/mcplex/compare/v0.7.0...v0.7.1

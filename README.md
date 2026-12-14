@@ -329,19 +329,19 @@ MCPlex is model-agnostic and routes any MCP-compliant client traffic regardless 
 |-------|----------|---------|-----------|----------|
 | **GPT-6.3 Astra** | OpenAI | 1M / 1.05M | ChatGPT Work, custom | Flagship reasoning + autonomous agentic tasks |
 | **GPT-6.2 Sol** | OpenAI | 1M / 1.05M | ChatGPT Work, custom | High-precision coding + system architecture |
-| **GPT-6.1 Terra** | OpenAI | 400K | ChatGPT Work, custom | Balanced performance / cost |
-| **GPT-6 Luna** | OpenAI | 256K | Custom, Cursor, IDEs | Fast, low-latency economy tasks |
+| **GPT-6.1 Terra** | OpenAI | 1.05M | ChatGPT Work, custom | Balanced performance / cost |
+| **GPT-6 Luna** | OpenAI | 1.05M | Custom, Cursor, IDEs | Fast, low-latency economy tasks |
 | **Claude Fable 5.2** | Anthropic | 1M | Claude Code, Claude Desktop | Long-horizon extended reasoning |
 | **Claude Mythos 5.2** | Anthropic | 1M | Claude Code, Claude Desktop | Frontier multi-agent synthesis |
-| **Claude Opus 5.5** | Anthropic | 500K | Claude Code, Claude Desktop | Frontier multi-step agent workflows & deep code |
-| **Claude Sonnet 5.5** | Anthropic | 400K | Claude Code, Cursor, Windsurf | High-speed coding + everyday agentic tasks |
-| **Claude Haiku 5.5** | Anthropic | 200K | Claude Code, custom | Ultra-low-latency tool routing & subagents |
-| **Gemini 4 Carbon** | Google DeepMind | 2M | Gemini Spark, custom | Frontier multimodal + massive-context synthesis |
-| **Gemini 4 Neon** | Google DeepMind | 2M | Gemini Spark, custom | Fast multimodal + enterprise Workspace integration |
-| **Gemini 3.8 Flash** | Google DeepMind | 1M | Gemini Spark, custom | High-throughput, cost-efficient agent loops |
-| **DeepSeek V4 Pro** | DeepSeek | 128K | Custom, Open-WebUI, Ollama | Open frontier reasoning, cost efficiency |
-| **Grok 4.7** | xAI | 256K | Custom / open-weight stacks | Real-time reasoning, competitive coding |
-| **Llama 4** | Meta | 256K | Ollama, vLLM, local stacks | Self-hosted open-weights tool execution |
+| **Claude Opus 5.5** | Anthropic | 1M | Claude Code, Claude Desktop | Frontier multi-step agent workflows & deep code |
+| **Claude Sonnet 5.5** | Anthropic | 1M | Claude Code, Cursor, Windsurf | High-speed coding + everyday agentic tasks |
+| **Claude Haiku 5.5** | Anthropic | 1M | Claude Code, custom | Ultra-low-latency tool routing & subagents |
+| **Gemini 4 Carbon** | Google DeepMind | 1M | Gemini CLI / Google Antigravity, custom | Frontier multimodal + massive-context synthesis |
+| **Gemini 4 Neon** | Google DeepMind | 1M | Gemini CLI / Google Antigravity, custom | Fast multimodal + enterprise Workspace integration |
+| **Gemini 3.8 Flash** | Google DeepMind | 1M | Gemini CLI / Google Antigravity, custom | High-throughput, cost-efficient agent loops |
+| **DeepSeek V4 Pro** | DeepSeek | 1M | Custom, Open-WebUI, Ollama | Open frontier reasoning, cost efficiency |
+| **Grok 4.7** | xAI | 500K | Custom / open-weight stacks | Real-time reasoning, competitive coding |
+| **Llama 4** | Meta | 1M (Maverick) / 10M (Scout) | Ollama, vLLM, local stacks | Self-hosted open-weights tool execution |
 
 The meta-tool pattern (3 gateway tools, ~200 tokens) is particularly effective with models that have smaller default context budgets, and MCPlex's token savings become even more impactful as model costs rise.
 
@@ -798,15 +798,24 @@ Contributions are welcome! Please:
 
 MIT License: see [LICENSE](LICENSE) for details.
 
-## 🔧 Recent Changes (v0.8.0: CVE Remediation, Runtime Security Hardening & Dec 2026 Models)
+## 🔧 Recent Changes (v0.8.1: Model Context Window & Client Matrix Corrections)
+
+- **Corrected Model Context Windows (`README.md`, `mcplex.toml`, `src/observe/dashboard.rs`)**: Updated context window limits across docs, config reference, and dashboard UI to match December 2026 provider specs: `GPT-6.1 Terra` (`1.05M`), `GPT-6 Luna` (`1.05M`), `Claude Opus 5.5` / `Sonnet 5.5` / `Haiku 5.5` (`1M`), `Gemini 4 Carbon` / `Neon` (`1M`), `DeepSeek V4 Pro` (`1M`), `Grok 4.7` (`500K`), and `Llama 4` (`1M (Maverick) / 10M (Scout)`).
+- **MCP Client Naming Fix (`README.md`)**: Replaced non-existent `"Gemini Spark"` client label with `Gemini CLI / Google Antigravity`.
+- **Release & Changelog Sync (`Cargo.toml`, `CHANGELOG.md`)**: Bumped crate version to `0.8.1` and documented `0.8.0` and `0.8.1` releases in `CHANGELOG.md`.
+
+<details>
+<summary>Previous (v0.8.0: CVE Remediation, Runtime Security Hardening &amp; Dec 2026 Models)</summary>
 
 - **Supply-Chain CVE Remediation (`Cargo.lock`)**: Updated 130 crates (`quinn-proto 0.11.19`, `quinn-udp 0.5.16`, `rustls 0.23.49`, `rustls-webpki 0.103.17`, `webpki-roots 1.0.12`, `tokio 1.54.2`, `anyhow 1.0.105`) resolving all 14 RUSTSEC advisories (`cargo audit --no-fetch`: 0 vulnerabilities).
-- **Resource & Prompt RBAC Enforcement (`src/protocol/transport.rs`, `src/security/`)**: Enforced `trusted_role` and per-server `allowed_roles` across `resources/list`, `resources/read`, `prompts/list`, and `prompts/get`.
-- **Dynamic Hot-Reload Auth & Rate Limiter (`transport.rs`, `dashboard.rs`, `config.rs`)**: Gateway and dashboard auth middleware now read keys and roles dynamically from `AppState`, and `RateLimiter` updates `rps` atomically so revoked keys and rate limits take effect immediately on reload.
-- **Origin-Locked CORS & Strict Security Headers**: Replaced `CorsLayer::permissive()` on gateway and dashboard with exact loopback/configured origin validation (`is_loopback_origin`, `gateway.cors_origins`) and added `Content-Security-Policy`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, and `Referrer-Policy: no-referrer`.
-- **Dashboard Bearer Auth & Offline Font Stack (`src/observe/dashboard.rs`)**: Added an in-page API key bar storing `dashboard_api_key` locally and sending `Authorization: Bearer <key>`, and removed external Google Fonts links for strict CSP compliance.
-- **Input, Memory & Process Hardening**: Validated inner `real_params` in `handle_meta_call_tool`, switched multi-tenant API key comparison to constant-time scan without short-circuit, replaced recursive glob matching with iterative O(P*T) two-pointer matching (`src/util.rs`), capped `RateLimiter` buckets at 10,000, escaped env vars in TOML expansion (`src/config.rs`), aborted tasks/killed stdio child processes on `Drop` (`src/protocol/stdio.rs`), fixed audit log rotation off-by-one (`src/security/audit.rs`), and added request timeout + 10MB max response size in `bridge.mjs`.
+- **Resource &amp; Prompt RBAC Enforcement (`src/protocol/transport.rs`, `src/security/`)**: Enforced `trusted_role` and per-server `allowed_roles` across `resources/list`, `resources/read`, `prompts/list`, and `prompts/get`.
+- **Dynamic Hot-Reload Auth &amp; Rate Limiter (`transport.rs`, `dashboard.rs`, `config.rs`)**: Gateway and dashboard auth middleware now read keys and roles dynamically from `AppState`, and `RateLimiter` updates `rps` atomically so revoked keys and rate limits take effect immediately on reload.
+- **Origin-Locked CORS &amp; Strict Security Headers**: Replaced `CorsLayer::permissive()` on gateway and dashboard with exact loopback/configured origin validation (`is_loopback_origin`, `gateway.cors_origins`) and added `Content-Security-Policy`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, and `Referrer-Policy: no-referrer`.
+- **Dashboard Bearer Auth &amp; Offline Font Stack (`src/observe/dashboard.rs`)**: Added an in-page API key bar storing `dashboard_api_key` locally and sending `Authorization: Bearer <key>`, and removed external Google Fonts links for strict CSP compliance.
+- **Input, Memory &amp; Process Hardening**: Validated inner `real_params` in `handle_meta_call_tool`, switched multi-tenant API key comparison to constant-time scan without short-circuit, replaced recursive glob matching with iterative O(P*T) two-pointer matching (`src/util.rs`), capped `RateLimiter` buckets at 10,000, escaped env vars in TOML expansion (`src/config.rs`), aborted tasks/killed stdio child processes on `Drop` (`src/protocol/stdio.rs`), fixed audit log rotation off-by-one (`src/security/audit.rs`), and added request timeout + 10MB max response size in `bridge.mjs`.
 - **December 2026 Frontier Model Horizon**: Updated `dashboard.rs`, `mcplex.toml`, and README to December 2026 active models (`GPT-6.3 Astra`, `GPT-6.2 Sol`, `GPT-6.1 Terra`, `GPT-6 Luna`, `Claude Fable 5.2`, `Claude Mythos 5.2`, `Claude Opus 5.5`, `Claude Sonnet 5.5`, `Claude Haiku 5.5`, `Gemini 4 Carbon`, `Gemini 4 Neon`, `Gemini 3.8 Flash`, `DeepSeek V4 Pro`, `Grok 4.7`, `Llama 4`).
+
+</details>
 
 <details>
 <summary>Previous (v0.7.3: October 2026 Model Horizon &amp; Security Hardening)</summary>

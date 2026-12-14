@@ -838,19 +838,19 @@ const DASHBOARD_HTML: &str = r##"<!DOCTYPE html>
             <div class="models-grid">
                 <div class="model-row"><span class="model-provider mp-openai">OpenAI</span><span class="model-name">GPT-6.3 Astra</span><span class="model-tier">Flagship (1M)</span></div>
                 <div class="model-row"><span class="model-provider mp-openai">OpenAI</span><span class="model-name">GPT-6.2 Sol</span><span class="model-tier">Coding &amp; Systems (1M)</span></div>
-                <div class="model-row"><span class="model-provider mp-openai">OpenAI</span><span class="model-name">GPT-6.1 Terra</span><span class="model-tier">Balanced (400K)</span></div>
-                <div class="model-row"><span class="model-provider mp-openai">OpenAI</span><span class="model-name">GPT-6 Luna</span><span class="model-tier">Fast Economy</span></div>
+                <div class="model-row"><span class="model-provider mp-openai">OpenAI</span><span class="model-name">GPT-6.1 Terra</span><span class="model-tier">Balanced (1.05M)</span></div>
+                <div class="model-row"><span class="model-provider mp-openai">OpenAI</span><span class="model-name">GPT-6 Luna</span><span class="model-tier">Fast Economy (1.05M)</span></div>
                 <div class="model-row"><span class="model-provider mp-anthropic">Anthropic</span><span class="model-name">Claude Fable 5.2</span><span class="model-tier">Extended Horizon (1M)</span></div>
                 <div class="model-row"><span class="model-provider mp-anthropic">Anthropic</span><span class="model-name">Claude Mythos 5.2</span><span class="model-tier">Frontier Synthesis</span></div>
-                <div class="model-row"><span class="model-provider mp-anthropic">Anthropic</span><span class="model-name">Claude Opus 5.5</span><span class="model-tier">Frontier Agentic (500K)</span></div>
-                <div class="model-row"><span class="model-provider mp-anthropic">Anthropic</span><span class="model-name">Claude Sonnet 5.5</span><span class="model-tier">High-Speed Code (400K)</span></div>
-                <div class="model-row"><span class="model-provider mp-anthropic">Anthropic</span><span class="model-name">Claude Haiku 5.5</span><span class="model-tier">Low-Latency (200K)</span></div>
-                <div class="model-row"><span class="model-provider mp-google">Google</span><span class="model-name">Gemini 4 Carbon</span><span class="model-tier">Frontier (2M)</span></div>
-                <div class="model-row"><span class="model-provider mp-google">Google</span><span class="model-name">Gemini 4 Neon</span><span class="model-tier">Multimodal Speed (2M)</span></div>
+                <div class="model-row"><span class="model-provider mp-anthropic">Anthropic</span><span class="model-name">Claude Opus 5.5</span><span class="model-tier">Frontier Agentic (1M)</span></div>
+                <div class="model-row"><span class="model-provider mp-anthropic">Anthropic</span><span class="model-name">Claude Sonnet 5.5</span><span class="model-tier">High-Speed Code (1M)</span></div>
+                <div class="model-row"><span class="model-provider mp-anthropic">Anthropic</span><span class="model-name">Claude Haiku 5.5</span><span class="model-tier">Low-Latency (1M)</span></div>
+                <div class="model-row"><span class="model-provider mp-google">Google</span><span class="model-name">Gemini 4 Carbon</span><span class="model-tier">Frontier (1M)</span></div>
+                <div class="model-row"><span class="model-provider mp-google">Google</span><span class="model-name">Gemini 4 Neon</span><span class="model-tier">Multimodal Speed (1M)</span></div>
                 <div class="model-row"><span class="model-provider mp-google">Google</span><span class="model-name">Gemini 3.8 Flash</span><span class="model-tier">High-Throughput (1M)</span></div>
-                <div class="model-row"><span class="model-provider mp-deepseek">DeepSeek</span><span class="model-name">DeepSeek V4 Pro</span><span class="model-tier">Open Frontier</span></div>
-                <div class="model-row"><span class="model-provider mp-xai">xAI</span><span class="model-name">Grok 4.7</span><span class="model-tier">Real-Time Reasoning</span></div>
-                <div class="model-row"><span class="model-provider mp-meta">Meta</span><span class="model-name">Llama 4</span><span class="model-tier">Open Weights</span></div>
+                <div class="model-row"><span class="model-provider mp-deepseek">DeepSeek</span><span class="model-name">DeepSeek V4 Pro</span><span class="model-tier">Open Frontier (1M)</span></div>
+                <div class="model-row"><span class="model-provider mp-xai">xAI</span><span class="model-name">Grok 4.7</span><span class="model-tier">Real-Time Reasoning (500K)</span></div>
+                <div class="model-row"><span class="model-provider mp-meta">Meta</span><span class="model-name">Llama 4</span><span class="model-tier">Open Weights (1M Maverick / 10M Scout)</span></div>
             </div>
         </div>
     </div>

@@ -162,23 +162,23 @@ max_entries = 1000               # Max cached responses
 # Reference table for cost estimation and routing tuning:
 # ─────────────────────────────────────────────
 #
-# Provider         Model                Context       Tier
-# ──────────────────────────────────────────────────────────────────────
-# OpenAI           GPT-6.3 Astra        1M / 1.05M    Flagship (highest capability)
-# OpenAI           GPT-6.2 Sol          1M / 1.05M    High-precision coding & systems
-# OpenAI           GPT-6.1 Terra        400K          Balanced reasoning & speed
-# OpenAI           GPT-6 Luna           256K          Low-latency economy
-# Anthropic        Claude Fable 5.2     1M            Extended horizon reasoning
-# Anthropic        Claude Mythos 5.2    1M            Frontier synthesis
-# Anthropic        Claude Opus 5.5      500K          Frontier agentic workflows
-# Anthropic        Claude Sonnet 5.5    400K          High-speed coding & broad use
-# Anthropic        Claude Haiku 5.5     200K          Ultra-low-latency routing
-# Google DeepMind  Gemini 4 Carbon      2M            Frontier multimodal & long context
-# Google DeepMind  Gemini 4 Neon        2M            Fast multimodal & workspace
-# Google DeepMind  Gemini 3.8 Flash     1M            High-throughput, value tier
-# DeepSeek         DeepSeek V4 Pro      128K          Open frontier, cost-efficient reasoning
-# xAI              Grok 4.7             256K          Real-time reasoning, competitive coding
-# Meta             Llama 4              256K          Self-hosted open-weights
+# Provider         Model                Context                         Tier
+# ────────────────────────────────────────────────────────────────────────────────────────
+# OpenAI           GPT-6.3 Astra        1M / 1.05M                      Flagship (highest capability)
+# OpenAI           GPT-6.2 Sol          1M / 1.05M                      High-precision coding & systems
+# OpenAI           GPT-6.1 Terra        1.05M                           Balanced reasoning & speed
+# OpenAI           GPT-6 Luna           1.05M                           Low-latency economy
+# Anthropic        Claude Fable 5.2     1M                              Extended horizon reasoning
+# Anthropic        Claude Mythos 5.2    1M                              Frontier synthesis
+# Anthropic        Claude Opus 5.5      1M                              Frontier agentic workflows
+# Anthropic        Claude Sonnet 5.5    1M                              High-speed coding & broad use
+# Anthropic        Claude Haiku 5.5     1M                              Ultra-low-latency routing
+# Google DeepMind  Gemini 4 Carbon      1M                              Frontier multimodal & long context
+# Google DeepMind  Gemini 4 Neon        1M                              Fast multimodal & workspace
+# Google DeepMind  Gemini 3.8 Flash     1M                              High-throughput, value tier
+# DeepSeek         DeepSeek V4 Pro      1M                              Open frontier, cost-efficient reasoning
+# xAI              Grok 4.7             500K                            Real-time reasoning, competitive coding
+# Meta             Llama 4              1M (Maverick) / 10M (Scout)     Self-hosted open-weights
 #
 # At frontier pricing, MCPlex's 70-90% token savings via meta-tool
 # routing translate directly to proportional cost reduction.
