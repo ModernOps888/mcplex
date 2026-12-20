@@ -301,6 +301,9 @@ pub struct AgentLensConfig {
     /// AgentLens ingest API URL
     #[serde(default = "default_agentlens_url")]
     pub url: String,
+    /// Optional Bearer API key for AgentLens /api/ingest (falls back to AGENTLENS_API_KEY env var)
+    #[serde(default)]
+    pub api_key: Option<String>,
     /// Session name to use in AgentLens (identifies this gateway)
     #[serde(default = "default_agentlens_session")]
     pub session_name: String,
@@ -320,6 +323,7 @@ impl Default for AgentLensConfig {
         Self {
             enabled: false,
             url: default_agentlens_url(),
+            api_key: None,
             session_name: default_agentlens_session(),
             forward_tool_calls: true,
             forward_security_events: true,
@@ -747,5 +751,24 @@ mod tests {
         let access_target = Event::new(EventKind::Access(AccessKind::Any))
             .add_path(PathBuf::from("/etc/mcplex/mcplex.toml"));
         assert!(!event_matches_config_file(&access_target, target));
+    }
+
+    #[test]
+    fn agentlens_config_api_key_is_optional() {
+        let default_cfg: AppConfig = toml::from_str("[gateway]\n").expect("default parses");
+        assert_eq!(default_cfg.agentlens.api_key, None);
+
+        let with_key: AppConfig = toml::from_str(
+            r#"
+            [gateway]
+            [agentlens]
+            enabled = true
+            url = "http://127.0.0.1:3000/api/ingest"
+            api_key = "al-secret-key"
+            "#,
+        )
+        .expect("agentlens with api_key parses");
+        assert!(with_key.agentlens.enabled);
+        assert_eq!(with_key.agentlens.api_key.as_deref(), Some("al-secret-key"));
     }
 }

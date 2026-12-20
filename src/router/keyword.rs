@@ -117,7 +117,8 @@ fn build_tool_text(tool: &RegisteredTool) -> String {
     text
 }
 
-/// Tokenize text into lowercase words, filtering stopwords
+/// Tokenize text into lowercase words, splitting snake_case, kebab-case,
+/// slash-delimited, and dot-delimited identifiers and filtering stopwords.
 fn tokenize(text: &str) -> Vec<String> {
     let stopwords: std::collections::HashSet<&str> = [
         "a", "an", "the", "is", "are", "was", "were", "be", "been", "being", "have", "has", "had",
@@ -133,7 +134,7 @@ fn tokenize(text: &str) -> Vec<String> {
     .collect();
 
     text.to_lowercase()
-        .split(|c: char| !c.is_alphanumeric() && c != '_')
+        .split(|c: char| !c.is_alphanumeric())
         .filter(|s| s.len() > 1 && !stopwords.contains(s))
         .map(|s| s.to_string())
         .collect()
@@ -239,5 +240,71 @@ mod tests {
         assert!(tokens.contains(&"create".to_string()));
         assert!(tokens.contains(&"github".to_string()));
         assert!(!tokens.contains(&"a".to_string())); // Stopword
+    }
+
+    #[test]
+    fn test_tokenizer_splits_snake_kebab_slash_and_dot_identifiers() {
+        assert_eq!(tokenize("read_file"), vec!["read", "file"]);
+        assert_eq!(tokenize("write-file-async"), vec!["write", "file", "async"]);
+        assert_eq!(
+            tokenize("github/get_pr_diff"),
+            vec!["github", "get", "pr", "diff"]
+        );
+        assert_eq!(tokenize("db.query_users"), vec!["db", "query", "users"]);
+    }
+
+    #[test]
+    fn test_keyword_router_matches_snake_and_kebab_tool_names() {
+        let router = KeywordRouter::new(0.1);
+        let tools = vec![
+            RegisteredTool::new(
+                ToolDefinition {
+                    name: "read_file".to_string(),
+                    description: None,
+                    input_schema: None,
+                },
+                "fs",
+            ),
+            RegisteredTool::new(
+                ToolDefinition {
+                    name: "list-buckets".to_string(),
+                    description: None,
+                    input_schema: None,
+                },
+                "s3",
+            ),
+            RegisteredTool::new(
+                ToolDefinition {
+                    name: "db.query_users".to_string(),
+                    description: None,
+                    input_schema: None,
+                },
+                "postgres",
+            ),
+            RegisteredTool::new(
+                ToolDefinition {
+                    name: "get_pr_diff".to_string(),
+                    description: None,
+                    input_schema: None,
+                },
+                "github",
+            ),
+        ];
+
+        let read_res = router.route("read file", &tools, 2);
+        assert!(!read_res.is_empty());
+        assert_eq!(read_res[0].definition.name, "read_file");
+
+        let kebab_res = router.route("list buckets", &tools, 2);
+        assert!(!kebab_res.is_empty());
+        assert_eq!(kebab_res[0].definition.name, "list-buckets");
+
+        let dot_res = router.route("db query", &tools, 2);
+        assert!(!dot_res.is_empty());
+        assert_eq!(dot_res[0].definition.name, "db.query_users");
+
+        let pr_res = router.route("get pr", &tools, 2);
+        assert!(!pr_res.is_empty());
+        assert_eq!(pr_res[0].definition.name, "get_pr_diff");
     }
 }

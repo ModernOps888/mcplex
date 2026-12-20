@@ -75,6 +75,7 @@ impl Multiplexer {
         let mut all_tools = Vec::new();
         let mut all_resources = Vec::new();
         let mut all_prompts = Vec::new();
+        let mut colliding_bare_names: HashSet<String> = HashSet::new();
 
         for server_config in &config.servers {
             if !server_config.enabled {
@@ -140,23 +141,30 @@ impl Multiplexer {
                 tool_index.insert(registered.fqn.clone(), server_config.name.clone());
 
                 // Bare name: check for collision with an existing server.
-                if let Some(existing_server) = tool_index.get(&tool.name) {
+                if colliding_bare_names.contains(&tool.name) {
+                    warn!(
+                        "Overlapping tool name '{}' also registered by server '{}' - \
+                         bare name remains removed from index. Use FQN (server/tool) to disambiguate.",
+                        tool.name, server_config.name
+                    );
+                } else if let Some(existing_server) = tool_index.get(&tool.name) {
                     // If the existing entry points to a *different* server,
                     // we have an overlap. Mark the bare name as ambiguous.
                     if existing_server != &server_config.name {
                         warn!(
-                            "⚠️  Overlapping tool name '{}' registered by servers '{}' and '{}' — \
+                            "Overlapping tool name '{}' registered by servers '{}' and '{}' - \
                              bare name removed from index. Use FQN (server/tool) to disambiguate.",
                             tool.name, existing_server, server_config.name
                         );
                         // Remove bare name so dispatch doesn't silently pick
                         // the wrong server (the root cause of the #11 crash).
                         tool_index.remove(&tool.name);
+                        colliding_bare_names.insert(tool.name.clone());
                     }
                     // If same server re-registers the same name (shouldn't
                     // happen, but harmless), the insert below is a no-op.
                 } else {
-                    // First registration of this bare name — index it.
+                    // First registration of this bare name - index it.
                     tool_index.insert(tool.name.clone(), server_config.name.clone());
                 }
 
@@ -611,6 +619,41 @@ impl Multiplexer {
     /// Get the death notification sender (for respawn reconnections)
     pub fn death_tx(&self) -> DeathSender {
         self.death_tx.clone()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn from_tools_for_test(tools: Vec<RegisteredTool>) -> Self {
+        let (death_tx, _death_rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut tool_index = HashMap::new();
+        let mut colliding_bare_names: HashSet<String> = HashSet::new();
+
+        for tool in &tools {
+            tool_index.insert(tool.fqn.clone(), tool.server_name.clone());
+            if colliding_bare_names.contains(&tool.definition.name) {
+                continue;
+            }
+            if let Some(existing_server) = tool_index.get(&tool.definition.name) {
+                if existing_server != &tool.server_name {
+                    tool_index.remove(&tool.definition.name);
+                    colliding_bare_names.insert(tool.definition.name.clone());
+                }
+            } else {
+                tool_index.insert(tool.definition.name.clone(), tool.server_name.clone());
+            }
+        }
+
+        Self {
+            servers: HashMap::new(),
+            stdio_connections: HashMap::new(),
+            tool_index,
+            resource_index: HashMap::new(),
+            prompt_index: HashMap::new(),
+            all_tools: tools,
+            all_resources: Vec::new(),
+            all_prompts: Vec::new(),
+            death_tx,
+            http_client: shared_http_client().clone(),
+        }
     }
 }
 

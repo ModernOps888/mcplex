@@ -69,9 +69,18 @@ impl StdioConnection {
             config.name, command, config.args
         );
 
-        // Build command — treat `command` as the executable path (no split_whitespace).
-        // Additional arguments go through config.args.
-        let mut cmd = tokio::process::Command::new(command);
+        // Build command - treat `command` as the executable path (no split_whitespace).
+        // On Windows, resolve bare commands (e.g. npx, npm, node, uvx, python) via
+        // PATH + PATHEXT so .cmd/.exe launchers spawn cleanly without a shell.
+        let resolved_command = resolve_stdio_command(command, &config.env);
+        if resolved_command.as_os_str() != std::ffi::OsStr::new(command) {
+            debug!(
+                "Resolved stdio command '{}' -> '{}'",
+                command,
+                resolved_command.display()
+            );
+        }
+        let mut cmd = tokio::process::Command::new(&resolved_command);
         cmd.args(&config.args);
 
         for (key, value) in &config.env {
@@ -460,5 +469,211 @@ async fn reader_loop(
                 server_name, count
             );
         }
+    }
+}
+
+/// Extensions that Windows CreateProcessW / Rust std::process::Command
+/// can spawn directly without invoking `cmd /C`.
+#[cfg(any(windows, test))]
+const WINDOWS_SPAWNABLE_EXTS: &[&str] = &[".com", ".exe", ".bat", ".cmd"];
+
+/// Resolve a stdio command into an executable path.
+/// On Windows, searches PATH + PATHEXT for .exe/.cmd/.bat/.com launchers so
+/// bare commands like `npx`, `npm`, `node`, `uvx`, and `python` work safely
+/// without shell invocation.
+fn resolve_stdio_command(command: &str, extra_env: &HashMap<String, String>) -> std::path::PathBuf {
+    #[cfg(windows)]
+    {
+        let path_env = extra_env
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case("PATH"))
+            .map(|(_, v)| std::ffi::OsString::from(v))
+            .or_else(|| std::env::var_os("PATH"));
+        let pathext_env = extra_env
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case("PATHEXT"))
+            .map(|(_, v)| std::ffi::OsString::from(v))
+            .or_else(|| std::env::var_os("PATHEXT"));
+        resolve_command_windows(command, path_env.as_deref(), pathext_env.as_deref())
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = extra_env;
+        std::path::PathBuf::from(command)
+    }
+}
+
+#[cfg(any(windows, test))]
+fn parse_windows_pathext(pathext_env: Option<&std::ffi::OsStr>) -> Vec<String> {
+    let mut exts = Vec::new();
+    if let Some(raw) = pathext_env {
+        for part in raw.to_string_lossy().split(';') {
+            let trimmed = part.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            let normalized = if trimmed.starts_with('.') {
+                trimmed.to_ascii_lowercase()
+            } else {
+                format!(".{}", trimmed.to_ascii_lowercase())
+            };
+            if WINDOWS_SPAWNABLE_EXTS.contains(&normalized.as_str()) && !exts.contains(&normalized)
+            {
+                exts.push(normalized);
+            }
+        }
+    }
+    if exts.is_empty() {
+        return WINDOWS_SPAWNABLE_EXTS
+            .iter()
+            .map(|s| (*s).to_string())
+            .collect();
+    }
+    exts
+}
+
+#[cfg(any(windows, test))]
+fn has_windows_spawnable_ext(command: &str) -> bool {
+    std::path::Path::new(command)
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| {
+            WINDOWS_SPAWNABLE_EXTS
+                .iter()
+                .any(|allowed| allowed.trim_start_matches('.').eq_ignore_ascii_case(e))
+        })
+}
+
+#[cfg(any(windows, test))]
+fn resolve_command_windows(
+    command: &str,
+    path_env: Option<&std::ffi::OsStr>,
+    pathext_env: Option<&std::ffi::OsStr>,
+) -> std::path::PathBuf {
+    use std::path::PathBuf;
+
+    let trimmed = command.trim();
+    if trimmed.is_empty() {
+        return PathBuf::from(command);
+    }
+
+    let exts = parse_windows_pathext(pathext_env);
+    let has_exec_ext = has_windows_spawnable_ext(trimmed);
+    let has_separator = trimmed.contains('\\') || trimmed.contains('/') || trimmed.contains(':');
+
+    if has_separator {
+        if has_exec_ext {
+            return PathBuf::from(trimmed);
+        }
+        for ext in &exts {
+            let candidate = PathBuf::from(format!("{}{}", trimmed, ext));
+            if candidate.is_file() {
+                return candidate;
+            }
+        }
+        return PathBuf::from(trimmed);
+    }
+
+    if let Some(path_val) = path_env {
+        for dir in std::env::split_paths(path_val) {
+            if dir.as_os_str().is_empty() {
+                continue;
+            }
+            if has_exec_ext {
+                let candidate = dir.join(trimmed);
+                if candidate.is_file() {
+                    return candidate;
+                }
+            } else {
+                for ext in &exts {
+                    let candidate = dir.join(format!("{}{}", trimmed, ext));
+                    if candidate.is_file() {
+                        return candidate;
+                    }
+                }
+            }
+        }
+    }
+
+    PathBuf::from(trimmed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::ffi::OsStr;
+    use std::path::PathBuf;
+
+    #[test]
+    fn test_windows_command_resolution_via_path_and_pathext() {
+        let base = std::env::temp_dir().join(format!(
+            "mcplex_stdio_resolve_test_{}",
+            uuid::Uuid::new_v4()
+        ));
+        let dir1 = base.join("bin1");
+        let dir2 = base.join("bin2");
+        std::fs::create_dir_all(&dir1).expect("create dir1");
+        std::fs::create_dir_all(&dir2).expect("create dir2");
+
+        // Simulate Node.js on Windows: extensionless POSIX shim + .ps1 + .cmd
+        std::fs::write(dir1.join("npx"), "#!/bin/sh\n").unwrap();
+        std::fs::write(dir1.join("npx.ps1"), "# ps1\n").unwrap();
+        std::fs::write(dir1.join("npx.cmd"), "@echo off\n").unwrap();
+        std::fs::write(dir1.join("node.exe"), "mz").unwrap();
+        std::fs::write(dir2.join("uvx.exe"), "mz").unwrap();
+        std::fs::write(dir2.join("python3.11.exe"), "mz").unwrap();
+        std::fs::write(dir2.join("dual.exe"), "mz").unwrap();
+        std::fs::write(dir2.join("dual.cmd"), "@echo off\n").unwrap();
+
+        let path_env = std::env::join_paths([&dir1, &dir2]).expect("join paths");
+        let pathext = OsStr::new(".COM;.EXE;.BAT;.CMD;.PS1;.JS");
+
+        assert_eq!(
+            resolve_command_windows("npx", Some(&path_env), Some(pathext)),
+            dir1.join("npx.cmd")
+        );
+        assert_eq!(
+            resolve_command_windows("node", Some(&path_env), Some(pathext)),
+            dir1.join("node.exe")
+        );
+        assert_eq!(
+            resolve_command_windows("uvx", Some(&path_env), Some(pathext)),
+            dir2.join("uvx.exe")
+        );
+        assert_eq!(
+            resolve_command_windows("python3.11", Some(&path_env), Some(pathext)),
+            dir2.join("python3.11.exe")
+        );
+        // Explicit extension is not double-suffixed
+        assert_eq!(
+            resolve_command_windows("npx.cmd", Some(&path_env), Some(pathext)),
+            dir1.join("npx.cmd")
+        );
+        // PATHEXT precedence order is respected
+        assert_eq!(
+            resolve_command_windows("dual", Some(&path_env), Some(pathext)),
+            dir2.join("dual.exe")
+        );
+        assert_eq!(
+            resolve_command_windows("dual", Some(&path_env), Some(OsStr::new(".CMD;.EXE"))),
+            dir2.join("dual.cmd")
+        );
+        // Explicit path without extension resolves to .cmd instead of POSIX shim
+        let explicit_npx = dir1.join("npx");
+        assert_eq!(
+            resolve_command_windows(
+                &explicit_npx.to_string_lossy(),
+                Some(&path_env),
+                Some(pathext)
+            ),
+            dir1.join("npx.cmd")
+        );
+        // Unknown command falls back cleanly
+        assert_eq!(
+            resolve_command_windows("nonexistent_mcplex_cmd", Some(&path_env), Some(pathext)),
+            PathBuf::from("nonexistent_mcplex_cmd")
+        );
+
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

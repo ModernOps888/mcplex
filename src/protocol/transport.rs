@@ -119,12 +119,19 @@ async fn handle_mcp_request(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
     Json(request): Json<JsonRpcRequest>,
-) -> impl IntoResponse {
+) -> axum::response::Response {
     let start = std::time::Instant::now();
     let method = request.method.clone();
     let request_id = request.id.clone();
 
     debug!("📥 MCP request: method={}", method);
+
+    // Per JSON-RPC 2.0 and MCP Streamable HTTP spec, notifications (requests
+    // without an `id`) must be acknowledged with HTTP 202 Accepted and an empty body.
+    if request_id.is_none() {
+        debug!("Received JSON-RPC notification: {}", method);
+        return StatusCode::ACCEPTED.into_response();
+    }
 
     let trusted_role = headers
         .get("x-mcplex-role")
@@ -133,14 +140,10 @@ async fn handle_mcp_request(
 
     let response = match method.as_str() {
         "initialize" => handle_initialize(&state, &request).await,
-        // MCP lifecycle notifications — silently accept per spec (MCP 2025-11-25 §Lifecycle)
-        // These are fire-and-forget notifications; no response content is expected.
+        // Legacy clients may occasionally attach an `id` to initialized lifecycle messages
         "initialized" | "notifications/initialized" => {
-            debug!("📋 Received lifecycle notification: {}", method);
-            return (
-                StatusCode::OK,
-                Json(JsonRpcResponse::success(request_id, serde_json::json!({}))),
-            );
+            debug!("Received lifecycle message with id: {}", method);
+            JsonRpcResponse::success(request_id.clone(), serde_json::json!({}))
         }
         "tools/list" => handle_tools_list(&state, &request, trusted_role.as_deref()).await,
         "tools/call" => handle_tools_call(&state, &request, &headers).await,
@@ -183,7 +186,7 @@ async fn handle_mcp_request(
         elapsed.as_millis()
     );
 
-    (StatusCode::OK, Json(response))
+    (StatusCode::OK, Json(response)).into_response()
 }
 
 /// Handle SSE connections (Streamable HTTP transport)
@@ -416,8 +419,19 @@ async fn handle_tools_list_passthrough(
         .filter(|tool| security.is_tool_allowed(&tool.fqn, trusted_role))
         .collect();
 
-    let tool_defs: Vec<ToolDefinition> =
-        visible_tools.iter().map(|t| t.definition.clone()).collect();
+    let colliding = colliding_bare_tool_names(&all_tools);
+    let tool_defs: Vec<ToolDefinition> = visible_tools
+        .iter()
+        .map(|t| {
+            let mut def = t.definition.clone();
+            if colliding.contains(def.name.as_str())
+                || multiplexer.find_tool_server(&def.name).is_none()
+            {
+                def.name = t.fqn.clone();
+            }
+            def
+        })
+        .collect();
 
     state.metrics.record_event(EventType::ToolsList {
         total: all_tools.len(),
@@ -483,8 +497,19 @@ async fn handle_tools_list_legacy(
         .filter(|tool| security.is_tool_allowed(&tool.fqn, trusted_role))
         .collect();
 
-    let tool_defs: Vec<ToolDefinition> =
-        visible_tools.iter().map(|t| t.definition.clone()).collect();
+    let colliding = colliding_bare_tool_names(&all_tools);
+    let tool_defs: Vec<ToolDefinition> = visible_tools
+        .iter()
+        .map(|t| {
+            let mut def = t.definition.clone();
+            if colliding.contains(def.name.as_str())
+                || multiplexer.find_tool_server(&def.name).is_none()
+            {
+                def.name = t.fqn.clone();
+            }
+            def
+        })
+        .collect();
 
     let result = ToolsListResult {
         tools: tool_defs,
@@ -629,17 +654,20 @@ async fn handle_meta_find_tools(
         bridge.forward_routing_event(&query, all_tools.len(), routed.len());
     }
 
-    // Apply security filtering and build response with full schemas
+    let colliding = colliding_bare_tool_names(&all_tools);
+
+    // Apply security filtering and build response with full schemas.
+    // Colliding bare tool names emit canonical `server/tool` FQN in `name`,
+    // and every entry includes `fqn` for unambiguous invocation.
     let tool_results: Vec<serde_json::Value> = routed
         .iter()
         .filter(|tool| security.is_tool_allowed(&tool.fqn, trusted_role))
         .map(|tool| {
-            serde_json::json!({
-                "name": tool.definition.name,
-                "description": tool.definition.description,
-                "inputSchema": tool.definition.input_schema,
-                "server": tool.server_name,
-            })
+            let is_ambiguous = colliding.contains(tool.definition.name.as_str())
+                || multiplexer
+                    .find_tool_server(&tool.definition.name)
+                    .is_none();
+            format_discovered_tool(tool, is_ambiguous)
         })
         .collect();
 
@@ -1277,6 +1305,42 @@ impl RateLimiter {
     }
 }
 
+/// Compute the set of bare tool names exposed by more than one upstream server.
+fn colliding_bare_tool_names(all_tools: &[RegisteredTool]) -> std::collections::HashSet<&str> {
+    let mut owners: HashMap<&str, &str> = HashMap::new();
+    let mut colliding = std::collections::HashSet::new();
+    for tool in all_tools {
+        match owners.get(tool.definition.name.as_str()) {
+            Some(&existing_server) if existing_server != tool.server_name.as_str() => {
+                colliding.insert(tool.definition.name.as_str());
+            }
+            None => {
+                owners.insert(tool.definition.name.as_str(), tool.server_name.as_str());
+            }
+            _ => {}
+        }
+    }
+    colliding
+}
+
+/// Format a discovered tool for `mcplex_find_tools`.
+/// Emits canonical `server/tool` FQN in `name` when the bare name collides across
+/// upstream servers, and always includes `fqn` for unambiguous invocation.
+fn format_discovered_tool(tool: &RegisteredTool, is_ambiguous: bool) -> serde_json::Value {
+    let callable_name = if is_ambiguous {
+        tool.fqn.as_str()
+    } else {
+        tool.definition.name.as_str()
+    };
+    serde_json::json!({
+        "name": callable_name,
+        "fqn": tool.fqn,
+        "description": tool.definition.description,
+        "inputSchema": tool.definition.input_schema,
+        "server": tool.server_name,
+    })
+}
+
 fn validate_tool_call_params(params: &ToolCallParams) -> Result<(), &'static str> {
     let name = params.name.trim();
     if name.is_empty() {
@@ -1651,5 +1715,176 @@ mod tests {
         }
         let len = limiter.buckets.read().unwrap().len();
         assert!(len <= MAX_RATE_LIMIT_BUCKETS);
+    }
+
+    fn build_test_app_state(tools: Vec<RegisteredTool>) -> Arc<AppState> {
+        let mut config: crate::config::AppConfig =
+            toml::from_str("[gateway]\n").expect("minimal config");
+        config.router.similarity_threshold = 0.0;
+        let security = crate::security::SecurityEngine::new(&config);
+        let router = crate::router::create_router(&config);
+        let cache = crate::protocol::cache::ToolCache::new(
+            config.cache.ttl_seconds,
+            config.cache.max_entries,
+            config.cache.patterns.clone(),
+        );
+        let multiplexer = crate::protocol::multiplexer::Multiplexer::from_tools_for_test(tools);
+
+        Arc::new(AppState {
+            config: tokio::sync::RwLock::new(config),
+            metrics: crate::observe::metrics::MetricsCollector::new(),
+            multiplexer: tokio::sync::RwLock::new(multiplexer),
+            security: tokio::sync::RwLock::new(security),
+            router: tokio::sync::RwLock::new(router),
+            cache,
+            rate_limiter: Arc::new(RateLimiter::new(0)),
+            agentlens: None,
+        })
+    }
+
+    #[tokio::test]
+    async fn test_find_tools_disambiguates_colliding_bare_names() {
+        let tools = vec![
+            RegisteredTool::new(
+                ToolDefinition {
+                    name: "get_user".to_string(),
+                    description: Some("Get GitHub user profile".to_string()),
+                    input_schema: None,
+                },
+                "github",
+            ),
+            RegisteredTool::new(
+                ToolDefinition {
+                    name: "get_user".to_string(),
+                    description: Some("Get Ops directory user".to_string()),
+                    input_schema: None,
+                },
+                "ops",
+            ),
+            RegisteredTool::new(
+                ToolDefinition {
+                    name: "create_issue".to_string(),
+                    description: Some("Create a GitHub issue".to_string()),
+                    input_schema: None,
+                },
+                "github",
+            ),
+        ];
+        let state = build_test_app_state(tools);
+
+        let req = JsonRpcRequest {
+            jsonrpc: "2.0".to_string(),
+            id: Some(serde_json::json!(1)),
+            method: "tools/call".to_string(),
+            params: Some(serde_json::json!({
+                "name": "mcplex_find_tools",
+                "arguments": { "query": "get user" }
+            })),
+        };
+
+        let resp = handle_mcp_request(State(Arc::clone(&state)), HeaderMap::new(), Json(req)).await;
+        assert_eq!(resp.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
+            .await
+            .expect("read body");
+        let rpc: JsonRpcResponse = serde_json::from_slice(&bytes).expect("parse rpc");
+        let text = rpc.result.unwrap()["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let payload: serde_json::Value = serde_json::from_str(&text).expect("parse tool results");
+        let returned_tools = payload["tools"].as_array().expect("tools array");
+
+        let names: Vec<&str> = returned_tools
+            .iter()
+            .filter_map(|t| t["name"].as_str())
+            .collect();
+        let fqns: Vec<&str> = returned_tools
+            .iter()
+            .filter_map(|t| t["fqn"].as_str())
+            .collect();
+
+        assert!(names.contains(&"github/get_user"), "got {:?}", names);
+        assert!(names.contains(&"ops/get_user"), "got {:?}", names);
+        assert!(!names.contains(&"get_user"), "bare colliding name leaked");
+        assert!(fqns.contains(&"github/get_user"));
+        assert!(fqns.contains(&"ops/get_user"));
+
+        // Non-colliding tool retains bare name and still includes canonical fqn
+        let unique_req = JsonRpcRequest {
+            jsonrpc: "2.0".to_string(),
+            id: Some(serde_json::json!(2)),
+            method: "tools/call".to_string(),
+            params: Some(serde_json::json!({
+                "name": "mcplex_find_tools",
+                "arguments": { "query": "create issue" }
+            })),
+        };
+        let unique_resp =
+            handle_mcp_request(State(state), HeaderMap::new(), Json(unique_req)).await;
+        let unique_bytes = axum::body::to_bytes(unique_resp.into_body(), usize::MAX)
+            .await
+            .expect("read body");
+        let unique_rpc: JsonRpcResponse = serde_json::from_slice(&unique_bytes).expect("parse rpc");
+        let unique_text = unique_rpc.result.unwrap()["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let unique_payload: serde_json::Value =
+            serde_json::from_str(&unique_text).expect("parse tool results");
+        let unique_tools = unique_payload["tools"].as_array().expect("tools array");
+        assert_eq!(unique_tools[0]["name"].as_str(), Some("create_issue"));
+        assert_eq!(unique_tools[0]["fqn"].as_str(), Some("github/create_issue"));
+    }
+
+    #[tokio::test]
+    async fn test_jsonrpc_notifications_return_202_accepted_empty_body() {
+        let state = build_test_app_state(vec![]);
+
+        for method in [
+            "notifications/initialized",
+            "initialized",
+            "notifications/cancelled",
+        ] {
+            let notif = JsonRpcRequest {
+                jsonrpc: "2.0".to_string(),
+                id: None,
+                method: method.to_string(),
+                params: None,
+            };
+            let resp =
+                handle_mcp_request(State(Arc::clone(&state)), HeaderMap::new(), Json(notif)).await;
+            assert_eq!(
+                resp.status(),
+                StatusCode::ACCEPTED,
+                "expected 202 Accepted for notification '{}'",
+                method
+            );
+            let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
+                .await
+                .expect("read notification body");
+            assert!(
+                bytes.is_empty(),
+                "expected empty body for notification '{}', got {:?}",
+                method,
+                bytes
+            );
+        }
+
+        // Requests with an id still return 200 OK with JSON-RPC payload
+        let ping = JsonRpcRequest {
+            jsonrpc: "2.0".to_string(),
+            id: Some(serde_json::json!(42)),
+            method: "ping".to_string(),
+            params: None,
+        };
+        let ping_resp = handle_mcp_request(State(state), HeaderMap::new(), Json(ping)).await;
+        assert_eq!(ping_resp.status(), StatusCode::OK);
+        let ping_bytes = axum::body::to_bytes(ping_resp.into_body(), usize::MAX)
+            .await
+            .expect("read ping body");
+        let rpc: JsonRpcResponse = serde_json::from_slice(&ping_bytes).expect("parse ping rpc");
+        assert_eq!(rpc.id, Some(serde_json::json!(42)));
+        assert!(rpc.error.is_none());
     }
 }
