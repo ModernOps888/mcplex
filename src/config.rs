@@ -182,7 +182,7 @@ pub struct ServerConfig {
     pub handshake_timeout_secs: Option<u64>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct RoleConfig {
     /// Tool patterns this role can access (glob syntax)
     #[serde(default)]
@@ -190,6 +190,20 @@ pub struct RoleConfig {
     /// Tool patterns this role cannot access
     #[serde(default)]
     pub blocked_tools: Vec<String>,
+    /// Optional resource URI/FQN patterns this role can access (glob syntax).
+    /// When empty, falls back to full-server wildcard tool grants (`*`, `*/*`, `<server>/*`).
+    #[serde(default)]
+    pub allowed_resources: Vec<String>,
+    /// Optional resource URI/FQN patterns this role cannot access (glob syntax).
+    #[serde(default)]
+    pub blocked_resources: Vec<String>,
+    /// Optional prompt name/FQN patterns this role can access (glob syntax).
+    /// When empty, falls back to full-server wildcard tool grants (`*`, `*/*`, `<server>/*`).
+    #[serde(default)]
+    pub allowed_prompts: Vec<String>,
+    /// Optional prompt name/FQN patterns this role cannot access (glob syntax).
+    #[serde(default)]
+    pub blocked_prompts: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -495,25 +509,64 @@ fn validate_config(config: &AppConfig) -> anyhow::Result<()> {
     Ok(())
 }
 
+fn file_name_matches(candidate: &std::ffi::OsStr, expected: &std::ffi::OsStr) -> bool {
+    #[cfg(windows)]
+    {
+        candidate
+            .to_string_lossy()
+            .eq_ignore_ascii_case(&expected.to_string_lossy())
+    }
+    #[cfg(not(windows))]
+    {
+        candidate == expected
+    }
+}
+
+/// Return true only when a filesystem notify event targets `expected_file_name`.
+/// Prevents sibling files in the same directory (such as `audit.jsonl` or logs)
+/// from triggering spurious config reloads or infinite reload loops.
+fn event_matches_config_file(
+    event: &notify::Event,
+    expected_file_name: Option<&std::ffi::OsStr>,
+) -> bool {
+    use notify::EventKind;
+
+    if !matches!(event.kind, EventKind::Modify(_) | EventKind::Create(_)) {
+        return false;
+    }
+
+    let Some(target_name) = expected_file_name else {
+        return false;
+    };
+
+    event.paths.iter().any(|p| {
+        p.file_name()
+            .is_some_and(|name| file_name_matches(name, target_name))
+    })
+}
+
 /// Watch configuration file for changes and hot-reload
 pub async fn watch_config(config_path: &str, state: Arc<crate::AppState>) -> anyhow::Result<()> {
-    use notify::{Event, EventKind, RecursiveMode, Watcher};
+    use notify::{Event, RecursiveMode, Watcher};
     use std::time::Duration;
 
+    let path = Path::new(config_path);
+    let expected_file_name = path.file_name().map(|n| n.to_os_string());
+    let watch_dir = match path.parent() {
+        Some(p) if !p.as_os_str().is_empty() => p,
+        _ => Path::new("."),
+    };
+
     let (tx, rx) = std::sync::mpsc::channel();
+    let expected_for_cb = expected_file_name.clone();
     let mut watcher = notify::recommended_watcher(move |res: Result<Event, notify::Error>| {
         if let Ok(event) = res {
-            if matches!(event.kind, EventKind::Modify(_) | EventKind::Create(_)) {
+            if event_matches_config_file(&event, expected_for_cb.as_deref()) {
                 let _ = tx.send(());
             }
         }
     })?;
 
-    let path = Path::new(config_path);
-    let watch_dir = match path.parent() {
-        Some(p) if !p.as_os_str().is_empty() => p,
-        _ => Path::new("."),
-    };
     watcher.watch(watch_dir, RecursiveMode::NonRecursive)?;
 
     let config_path = config_path.to_string();
@@ -654,5 +707,45 @@ mod tests {
         let parsed: AppConfig = toml::from_str(&expanded).expect("escaped TOML must parse");
         assert_eq!(parsed.gateway.api_key.as_deref(), Some(payload));
         assert!(parsed.servers.is_empty());
+    }
+
+    #[test]
+    fn watch_config_filter_ignores_sibling_files_and_matches_target() {
+        use notify::event::{AccessKind, CreateKind, DataChange, ModifyKind, RenameMode};
+        use notify::{Event, EventKind};
+        use std::ffi::OsStr;
+        use std::path::PathBuf;
+
+        let target = Some(OsStr::new("mcplex.toml"));
+
+        // Direct modify of mcplex.toml should trigger reload
+        let modify_target = Event::new(EventKind::Modify(ModifyKind::Data(DataChange::Content)))
+            .add_path(PathBuf::from("/etc/mcplex/mcplex.toml"));
+        assert!(event_matches_config_file(&modify_target, target));
+
+        // Atomic editor save (rename temp -> mcplex.toml) should trigger reload
+        let atomic_save = Event::new(EventKind::Modify(ModifyKind::Name(RenameMode::Both)))
+            .add_path(PathBuf::from("/etc/mcplex/.mcplex.toml.tmp"))
+            .add_path(PathBuf::from("/etc/mcplex/mcplex.toml"));
+        assert!(event_matches_config_file(&atomic_save, target));
+
+        // Create of mcplex.toml should trigger reload
+        let create_target = Event::new(EventKind::Create(CreateKind::File))
+            .add_path(PathBuf::from("./mcplex.toml"));
+        assert!(event_matches_config_file(&create_target, target));
+
+        // Sibling files in the same directory (e.g. audit.jsonl or logs) must NOT trigger reload
+        let modify_audit = Event::new(EventKind::Modify(ModifyKind::Data(DataChange::Content)))
+            .add_path(PathBuf::from("/etc/mcplex/audit.jsonl"));
+        assert!(!event_matches_config_file(&modify_audit, target));
+
+        let create_backup = Event::new(EventKind::Create(CreateKind::File))
+            .add_path(PathBuf::from("/etc/mcplex/mcplex.toml.bak"));
+        assert!(!event_matches_config_file(&create_backup, target));
+
+        // Non-modify/create events (e.g. Access) must NOT trigger reload
+        let access_target = Event::new(EventKind::Access(AccessKind::Any))
+            .add_path(PathBuf::from("/etc/mcplex/mcplex.toml"));
+        assert!(!event_matches_config_file(&access_target, target));
     }
 }

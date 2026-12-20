@@ -10,7 +10,7 @@ name = "prod-gateway"
 rate_limit_rps = 100
 
 [router]
-strategy = "semantic"      # semantic routing recommended for 10+ servers
+strategy = "semantic"      # Optional 256-dim FNV-1a character n-gram hashing (default is "keyword")
 top_k = 5
 similarity_threshold = 0.15
 
@@ -80,12 +80,12 @@ args = ["-y", "@modelcontextprotocol/server-slack"]
 env = { SLACK_TOKEN = "${SLACK_TOKEN}" }
 allowed_roles = ["admin"]
 
-[[servers]]
-name = "forge"
-command = "npx"
-args = ["-y", "the-forge-mcp"]
-allowed_tools = ["forge_orchestrate", "forge_build", "forge_score", "forge_consensus", "forge_research", "forge_chat"]
-allowed_roles = ["developer", "admin"]
+# Optional: The Forge MCP Server (not published on npm; clone and build locally from https://github.com/ModernOps888/the-forge)
+# [[servers]]
+# name = "forge"
+# command = "/path/to/the-forge-mcp"
+# allowed_tools = ["forge_orchestrate", "forge_build", "forge_score", "forge_consensus", "forge_research", "forge_chat"]
+# allowed_roles = ["developer", "admin"]
 
 
 # ── Roles ──

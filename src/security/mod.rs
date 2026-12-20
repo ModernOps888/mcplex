@@ -56,6 +56,56 @@ impl SecurityEngine {
         true
     }
 
+    /// Check if a resource on `server_name` is allowed for `role`
+    /// under per-server `allowed_roles` and RBAC rules.
+    pub fn is_resource_allowed_for_role(
+        &self,
+        server_name: &str,
+        fqn: &str,
+        role: Option<&str>,
+    ) -> bool {
+        if !self
+            .allowlist
+            .is_server_role_allowed(server_name, role, self.rbac_enabled)
+        {
+            return false;
+        }
+
+        if self.rbac_enabled {
+            if let Some(role) = role {
+                return self.rbac.is_resource_allowed(role, server_name, fqn);
+            }
+            return false;
+        }
+
+        true
+    }
+
+    /// Check if a prompt on `server_name` is allowed for `role`
+    /// under per-server `allowed_roles` and RBAC rules.
+    pub fn is_prompt_allowed_for_role(
+        &self,
+        server_name: &str,
+        fqn: &str,
+        role: Option<&str>,
+    ) -> bool {
+        if !self
+            .allowlist
+            .is_server_role_allowed(server_name, role, self.rbac_enabled)
+        {
+            return false;
+        }
+
+        if self.rbac_enabled {
+            if let Some(role) = role {
+                return self.rbac.is_prompt_allowed(role, server_name, fqn);
+            }
+            return false;
+        }
+
+        true
+    }
+
     /// Check if a resource or prompt on `server_name` is allowed for `role`
     /// under per-server `allowed_roles` and RBAC rules.
     pub fn is_server_allowed_for_role(
@@ -124,6 +174,7 @@ mod tests {
             RoleConfig {
                 allowed_tools: vec!["*".to_string()],
                 blocked_tools: vec![],
+                ..Default::default()
             },
         );
         config
@@ -191,5 +242,43 @@ mod tests {
             Some("developer")
         ));
         assert!(!engine.is_server_allowed_for_role("public_srv", "public_srv/prompt_1", None));
+    }
+
+    #[test]
+    fn rbac_denies_readonly_tool_wildcard_on_resources_and_prompts() {
+        let toml_str = r#"
+            [gateway]
+            [security]
+            enable_rbac = true
+
+            [[servers]]
+            name = "fs"
+            command = "echo"
+
+            [roles.readonly]
+            allowed_tools = ["*/list_*"]
+
+            [roles.admin]
+            allowed_tools = ["*"]
+        "#;
+        let config: AppConfig = toml::from_str(toml_str).unwrap();
+        let engine = SecurityEngine::new(&config);
+
+        assert!(!engine.is_resource_allowed_for_role(
+            "fs",
+            "fs/secret://fs/admin_keys",
+            Some("readonly")
+        ));
+        assert!(!engine.is_prompt_allowed_for_role(
+            "fs",
+            "fs/admin_audit_prompt",
+            Some("readonly")
+        ));
+        assert!(engine.is_resource_allowed_for_role(
+            "fs",
+            "fs/secret://fs/admin_keys",
+            Some("admin")
+        ));
+        assert!(engine.is_prompt_allowed_for_role("fs", "fs/admin_audit_prompt", Some("admin")));
     }
 }

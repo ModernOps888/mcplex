@@ -860,10 +860,7 @@ async fn dispatch_real_tool(
     drop(config);
 
     if cache_enabled {
-        if let Some(cached_result) = state
-            .cache
-            .get(&bare_name, role.as_deref(), &params.arguments)
-        {
+        if let Some(cached_result) = state.cache.get(&fqn, role.as_deref(), &params.arguments) {
             let elapsed = start.elapsed();
             state.metrics.record_event(EventType::ToolCall {
                 tool_name: bare_name.clone(),
@@ -921,10 +918,10 @@ async fn dispatch_real_tool(
 
             match result {
                 Ok(result_value) => {
-                    // Store in cache if enabled
+                    // Store in cache if enabled (keyed by canonical server/tool FQN)
                     if cache_enabled {
                         state.cache.put(
-                            &bare_name,
+                            &fqn,
                             role.as_deref(),
                             &params.arguments,
                             result_value.clone(),
@@ -965,7 +962,7 @@ async fn handle_resources_list(
 
     let resource_defs: Vec<ResourceDefinition> = all_resources
         .iter()
-        .filter(|r| security.is_server_allowed_for_role(&r.server_name, &r.fqn, trusted_role))
+        .filter(|r| security.is_resource_allowed_for_role(&r.server_name, &r.fqn, trusted_role))
         .map(|r| r.definition.clone())
         .collect();
 
@@ -1021,7 +1018,7 @@ async fn handle_resources_read(
     let security = state.security.read().await;
     if let Some(srv) = multiplexer.find_resource_server(&uri) {
         let fqn = format!("{}/{}", srv, uri);
-        if !security.is_server_allowed_for_role(&srv, &fqn, trusted_role) {
+        if !security.is_resource_allowed_for_role(&srv, &fqn, trusted_role) {
             warn!(
                 "🚫 Resource read blocked by security policy: {} (role: {:?})",
                 fqn, trusted_role
@@ -1074,7 +1071,7 @@ async fn handle_prompts_list(
 
     let prompt_defs: Vec<PromptDefinition> = all_prompts
         .iter()
-        .filter(|p| security.is_server_allowed_for_role(&p.server_name, &p.fqn, trusted_role))
+        .filter(|p| security.is_prompt_allowed_for_role(&p.server_name, &p.fqn, trusted_role))
         .map(|p| p.definition.clone())
         .collect();
 
@@ -1123,7 +1120,7 @@ async fn handle_prompts_get(
     let security = state.security.read().await;
     if let Some(srv) = multiplexer.find_prompt_server(&name) {
         let fqn = format!("{}/{}", srv, name);
-        if !security.is_server_allowed_for_role(&srv, &fqn, trusted_role) {
+        if !security.is_prompt_allowed_for_role(&srv, &fqn, trusted_role) {
             warn!(
                 "🚫 Prompt get blocked by security policy: {} (role: {:?})",
                 fqn, trusted_role

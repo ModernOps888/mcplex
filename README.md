@@ -2,7 +2,7 @@
 
 # 🚀 MCPlex: The MCP Smart Gateway
 
-**Semantic tool routing • Security guardrails • Real-time observability**
+**Keyword & n-gram tool routing • API-key RBAC & audit logging • Real-time observability**
 
 [![Glama Score](https://glama.ai/mcp/servers/ModernOps888/mcplex/badges/score.svg)](https://glama.ai/mcp/servers/ModernOps888/mcplex)
 [![License: MIT](https://img.shields.io/badge/License-MIT-cyan.svg)](LICENSE)
@@ -23,7 +23,7 @@ Every developer building multi-agent AI systems with MCP hits the same wall:
 | Pain Point | Impact |
 |-----------|--------|
 | 🧠 **Context Bloat** | 20+ MCP servers = 50k+ tokens of tool definitions consuming your context window |
-| 🔓 **No Security** | No RBAC, no audit trails, tool poisoning vulnerabilities |
+| 🔓 **No Centralized Access Control** | No API-key auth, RBAC, rate limits, or audit trails across MCP servers |
 | 👁️ **Blind Operations** | Can't track costs, latency, or debug wrong tool selection |
 | 🔄 **Restart Required** | Config changes require full restart in production |
 | 🕸️ **N×M Complexity** | Orchestrating dozens of servers is an integration nightmare |
@@ -59,26 +59,19 @@ Stdio servers are spawned at startup and kept alive for the gateway's lifetime. 
 
 ## ⚡ Quick Start
 
-### 1. Install (Pre-built Binary)
+### 1. Build from Source
 
-Download the latest release from [GitHub Releases](https://github.com/ModernOps888/mcplex/releases):
-
-```bash
-# Linux / macOS
-curl -LO https://github.com/ModernOps888/mcplex/releases/latest/download/mcplex-linux-x86_64
-chmod +x mcplex-linux-x86_64
-sudo mv mcplex-linux-x86_64 /usr/local/bin/mcplex
-```
-
-### 2. Build from Source
+Prebuilt GitHub Release binaries are not currently published. Build from source with [Rust 1.75+](https://rustup.rs/):
 
 ```bash
-git clone https://github.com/modernops888/mcplex.git
+git clone https://github.com/ModernOps888/mcplex.git
 cd mcplex
 cargo build --release
 ```
 
-### 3. Configure
+> **Note:** If installing with Cargo, use `cargo install --git https://github.com/ModernOps888/mcplex` rather than `cargo install mcplex` (the `mcplex` crate name on crates.io is a separate project).
+
+### 2. Configure
 
 ```bash
 cp mcplex.toml my-config.toml
@@ -93,7 +86,7 @@ listen = "127.0.0.1:3100"
 dashboard = "127.0.0.1:9090"
 
 [router]
-strategy = "semantic"
+strategy = "keyword"  # Default: TF-IDF keyword matching ("semantic" enables 256-dim FNV-1a n-gram hashing)
 
 [[servers]]
 name = "filesystem"
@@ -106,7 +99,7 @@ command = "npx"
 args = ["-y", "@modelcontextprotocol/server-memory"]
 ```
 
-### 4. Run
+### 3. Run
 
 ```bash
 ./target/release/mcplex --config my-config.toml
@@ -121,7 +114,7 @@ args = ["-y", "@modelcontextprotocol/server-memory"]
 # ⚡ MCPlex gateway listening on 127.0.0.1:3100
 ```
 
-### 5. Connect Your Agent
+### 4. Connect Your Agent
 
 Point your MCP client to `http://127.0.0.1:3100/mcp` and open the dashboard at `http://127.0.0.1:9090`.
 
@@ -319,7 +312,7 @@ Your Agent ──POST /mcp──→ MCPlex Gateway ──→ Upstream MCP Server
                               └─ 📊 Metrics (latency, tokens, security events)
 ```
 
-Every `tools/call` goes through the security engine and is logged. Every `tools/list` goes through the semantic router. There's no way to bypass it: if your agent uses MCPlex as its MCP endpoint, **all calls are intercepted, checked, and logged**.
+Every `tools/call` goes through the security engine and is logged. Every `tools/list` goes through the configured router (`keyword` by default, or optional `semantic` n-gram hashing). MCPlex enforces gateway-level authentication, RBAC, rate limits, input size/depth caps, and sensitive-key audit redaction; it does not inspect upstream tool descriptions or arguments for prompt injection or tool poisoning.
 
 ## 🤖 Compatible AI Models
 
@@ -347,15 +340,17 @@ The meta-tool pattern (3 gateway tools, ~200 tokens) is particularly effective w
 
 > **Context savings scale with model pricing.** With GPT-6.3 Astra and Claude Opus 5.5 at frontier pricing, eliminating 40k tokens of tool definitions per request translates to measurable cost reduction at scale.
 
-## 🧠 Semantic Tool Routing
+## 🧠 Smart Tool Routing (Meta-Tool Discovery)
 
-The killer feature. Instead of dumping all tool definitions into your LLM's context, MCPlex uses a **meta-tool pattern** that works with **every standard MCP client** with no custom extensions needed:
+Instead of dumping all tool definitions into your LLM's context upfront, MCPlex uses a **meta-tool pattern** that works with **every standard MCP client** with no custom extensions needed:
 
-| Scenario | Without MCPlex | With MCPlex | Savings |
-|----------|---------------|-------------|---------|
-| 5 servers, 50 tools | ~10,000 tokens | ~200 tokens | **98%** |
-| 10 servers, 100 tools | ~20,000 tokens | ~200 tokens | **99%** |
-| 20 servers, 200 tools | ~40,000 tokens | ~200 tokens | **99.5%** |
+| Scenario | Initial `tools/list` Without MCPlex | Initial `tools/list` With MCPlex | Initial Schema Reduction |
+|----------|-------------------------------------|----------------------------------|--------------------------|
+| 5 servers, 50 tools | ~10,000 tokens | ~260 tokens (3 meta-tools) | **~97%** (net ~75-85% after 1 `mcplex_find_tools` call) |
+| 10 servers, 100 tools | ~20,000 tokens | ~260 tokens (3 meta-tools) | **~98%** (net ~85-92% after 1 `mcplex_find_tools` call) |
+| 20 servers, 200 tools | ~40,000 tokens | ~260 tokens (3 meta-tools) | **~99%** (net ~92-95% after 1 `mcplex_find_tools` call) |
+
+> **Estimate note:** Net context savings depend on how many `mcplex_find_tools` queries an agent runs (each call returns up to `top_k` tool schemas, ~1,000 tokens for `top_k = 5`, and adds one LLM turn). The dashboard `Tokens Saved` counter is an approximate estimate (`~200` tokens per omitted tool per discovery/list call), not an exact tokenizer count.
 
 ### How It Works
 
@@ -395,17 +390,17 @@ MCPlex supports three routing modes via `router.mode`:
 
 Within `metatool` and `legacy` modes, MCPlex uses a routing strategy to rank tools:
 
-- **`semantic`**: Character n-gram embeddings with cosine similarity (recommended)
-- **`keyword`**: TF-IDF keyword matching (zero ML dependency)
+- **`keyword`** (default): TF-IDF keyword matching (zero ML dependency)
+- **`semantic`** (optional): Deterministic 256-dimensional FNV-1a character n-gram (2/3/4-gram) and word-bigram feature hashing with cosine similarity (not neural embeddings or external ML APIs)
 - **`passthrough`**: No filtering (baseline)
 
 ```toml
 [router]
 mode = "metatool"            # "metatool", "passthrough", or "legacy"
-strategy = "semantic"        # "semantic", "keyword", or "passthrough"
+strategy = "keyword"         # "keyword" (default), "semantic" (n-gram hashing), or "passthrough"
 top_k = 5                    # Return top 5 most relevant tools
 similarity_threshold = 0.3   # Minimum relevance score
-cache_embeddings = true       # Cache for faster repeated queries
+cache_embeddings = true      # Cache n-gram feature vectors for repeated queries
 ```
 
 ## 🔒 Security Engine
@@ -427,7 +422,9 @@ allowed_tools = ["*/list_*", "*/get_*"]
 blocked_tools = ["*/delete_*", "*/drop_*"]
 ```
 
-> **Role trust boundary:** a caller's role is only ever established server-side, from a verified `api_key`/`api_keys` match, never from anything a client sends in the request body. When `enable_rbac = true` and no `api_key`/`api_keys` are configured, every tool call is denied by default (no role can be established), and the gateway logs a startup warning so this isn't mistaken for a bug.
+> **Security scope:** MCPlex enforces gateway-layer controls: constant-time API key authentication, per-IP rate limiting, tool-name charset and JSON size/depth validation (64KB / depth 16), RBAC across tools/resources/prompts, per-server allowlists/blocklists, and audit logging with sensitive-key redaction. It does **not** scan upstream tool descriptions or tool arguments for prompt injection or MCP tool poisoning; only connect trusted upstream servers and sandbox each server independently.
+>
+> **Role trust boundary:** a caller's role is only ever established server-side, from a verified `api_key`/`api_keys` match, never from anything a client sends in the request body. When `enable_rbac = true` and no `api_key`/`api_keys` are configured, every tool call is denied by default (no role can be established), and the gateway logs a startup warning so this isn't mistaken for a bug. For resources and prompts, narrow tool wildcards (such as `*/list_*`) do not grant server-wide resource or prompt access; use full-server wildcards (`*`, `*/*`, `<server>/*`) or explicit `allowed_resources` / `allowed_prompts` patterns.
 
 ### Per-Server Tool Blocklists
 
@@ -457,7 +454,7 @@ Built-in observability dashboard at `http://localhost:9090`:
 
 </div>
 
-- **Global Metrics**: Total requests, tool calls, errors, tokens saved
+- **Global Metrics**: Total requests, tool calls, errors, approximate tokens saved (`~200` tokens per omitted tool per discovery/list call)
 - **Per-Tool Stats**: Invocation count, avg/p50/p95/p99 latency
 - **Server Fleet**: Connected servers, transport type, tool/resource/prompt counts
 - **Live Event Stream**: Real-time feed of all gateway activity with latency tags
@@ -509,7 +506,7 @@ When a request comes in with `Authorization: Bearer sk-dev-team-abc123`, MCPlex 
 
 ## 🔥 Hot-Reload Configuration
 
-Config changes apply instantly with no restart needed:
+Config changes to RBAC rules, allowlists/blocklists, API keys, rate limits, and router settings apply without restarting (changes to `[[servers]]`, `[cache]`, or `[agentlens]` require a restart):
 
 ```bash
 # Edit config while MCPlex is running
@@ -603,6 +600,10 @@ MCPlex aggregates and forwards **all three** MCP capability types from upstream 
 |-----|------|-------------|
 | `allowed_tools` | list | Tool patterns this role can access (glob) |
 | `blocked_tools` | list | Tool patterns this role cannot access (glob) |
+| `allowed_resources` | list | Optional resource URI/FQN patterns this role can access (glob; defaults to full-server wildcard grants in `allowed_tools`) |
+| `blocked_resources` | list | Optional resource URI/FQN patterns this role cannot access (glob) |
+| `allowed_prompts` | list | Optional prompt name/FQN patterns this role can access (glob; defaults to full-server wildcard grants in `allowed_tools`) |
+| `blocked_prompts` | list | Optional prompt name/FQN patterns this role cannot access (glob) |
 
 **Glob Patterns:** `*` matches any characters, `?` matches a single character.
 Examples: `github/*`, `*/query_*`, `database/get_?ser`
@@ -759,13 +760,12 @@ Every tool call, security event, and routing decision is forwarded to AgentLens'
 
 MCPlex pairs naturally with [The Forge](https://github.com/ModernOps888/the-forge), a multi-agent orchestration and code evolution platform that pits frontier models head-to-head on coding challenges.
 
-The Forge exposes its own MCP server, which means you can add it to MCPlex just like any other server:
+The Forge exposes its own MCP server. Note that `the-forge-mcp` is not published on npm; clone and build [The Forge](https://github.com/ModernOps888/the-forge) locally, then point `command` at your local executable:
 
 ```toml
 [[servers]]
 name = "forge"
-command = "npx"
-args = ["-y", "the-forge-mcp"]
+command = "/path/to/the-forge-mcp"
 allowed_tools = ["forge_orchestrate", "forge_build", "forge_score", "forge_consensus", "forge_research", "forge_chat"]
 allowed_roles = ["developer", "admin"]
 ```
@@ -782,6 +782,14 @@ With this setup, your agents can invoke Forge tools (multi-model orchestration, 
 | `forge_chat` | Interactive multi-model consultation and review |
 
 > MCPlex works 100% independently without The Forge. See [github.com/ModernOps888/the-forge](https://github.com/ModernOps888/the-forge) for setup.
+
+## Known Limitations
+
+- **Routing is lexical/n-gram hashing, not neural embeddings:** The default routing strategy is `keyword` (TF-IDF). The optional `semantic` strategy uses deterministic 256-dimensional FNV-1a character n-gram (2/3/4-gram) and word-bigram feature hashing with cosine similarity, without neural model weights or external API calls. It handles typos and subword variants well, but does not resolve pure synonyms with zero lexical overlap.
+- **Security boundary (access control, not content inspection):** MCPlex enforces gateway-level API-key authentication, per-IP rate limiting, RBAC over tools/resources/prompts, per-server allowlists/blocklists, tool-name and JSON size/depth validation (64KB / depth 16), and sensitive-key redaction in `audit.jsonl`. It does not scan upstream tool descriptions for MCP tool poisoning or inspect tool arguments/results for prompt injection, SQL injection, or path traversal. Connect only trusted upstream servers and sandbox each server independently.
+- **Approximate `Tokens Saved` telemetry and discovery trade-off:** `metatool` mode shrinks the initial `tools/list` response to 3 meta-tools (~260 tokens), but calling a tool requires a `mcplex_find_tools` round-trip that returns up to `top_k` full schemas and adds one LLM turn. The dashboard's `Tokens Saved` counter is an approximate estimate (`~200` tokens per omitted tool per discovery/list call), not an exact tokenizer measurement.
+- **Partial hot-reload scope:** Editing the config file at runtime reloads RBAC roles, allowlists/blocklists, API keys, rate limits, and router settings. Changes to `[[servers]]`, `[cache]`, or `[agentlens]` require restarting `mcplex`.
+- **Installation, Docker, and Windows stdio notes:** Prebuilt GitHub Release binaries are not currently published; build from source with `cargo build --release`. The minimal `debian:bookworm-slim` Docker image does not bundle Node.js or Python, so stdio servers using `npx`/`uvx` require a custom image (remote Streamable HTTP servers work out of the box). On native Windows, specify `.cmd`/`.exe` (for example `command = "npx.cmd"`) for batch-wrapped CLI executables.
 
 ## Contributing
 

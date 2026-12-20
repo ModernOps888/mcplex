@@ -4,9 +4,8 @@ Get MCPlex running in **under 2 minutes**. Pick your preferred method:
 
 | Method | Time | Best For |
 |--------|------|----------|
-| [🐳 Docker](#docker) | ~30s | Production, CI/CD |
-| [📦 Pre-built Binary](#pre-built-binary) | ~60s | Local development |
-| [🔧 Build from Source](#build-from-source) | ~90s | Contributors |
+| [🔧 Build from Source](#build-from-source) | ~90s | Recommended (local & production) |
+| [🐳 Docker](#docker) | ~60s | Containerized HTTP upstreams, CI/CD |
 | [🚀 Service Deployment](README.md#running-as-a-service-deployment) | ~10m | Persistent Background Services |
 
 ---
@@ -19,12 +18,13 @@ The fastest way to get started. Zero dependencies required.
 # 1. Clone the repo
 git clone https://github.com/ModernOps888/mcplex.git && cd mcplex
 
-# 2. Start with Docker Compose (includes example MCP servers)
+# 2. Start with Docker Compose (note: mcplex.toml ships with all [[servers]] commented out;
+#    uncomment remote Streamable HTTP servers or install Node/Python in a custom image for stdio servers)
 docker compose up -d
 
 # 3. Verify it's running
 curl http://localhost:3100/health
-# → {"status":"ok","uptime":"2s","servers":2}
+# -> {"status":"ok","servers":[],...}
 
 # 4. Open the dashboard
 open http://localhost:9090
@@ -52,35 +52,23 @@ docker run -p 3100:3100 -p 9090:9090 \
 
 ---
 
-## 📦 Pre-built Binary
-
-Download from [GitHub Releases](https://github.com/ModernOps888/mcplex/releases):
-
-```bash
-# Linux (x86_64)
-curl -fsSL https://github.com/ModernOps888/mcplex/releases/latest/download/mcplex-linux-x86_64 -o mcplex
-# macOS (Apple Silicon): mcplex-macos-aarch64 | macOS (Intel): mcplex-macos-x86_64
-chmod +x mcplex
-
-# Create your config
-cp mcplex.toml my-config.toml
-# Edit my-config.toml — uncomment the servers you want
-
-# Run
-./mcplex --config my-config.toml
-```
-
----
-
 ## 🔧 Build from Source
 
-Requires [Rust 1.75+](https://rustup.rs/).
+Prebuilt GitHub Release binaries are not currently published. Build the single Rust binary directly from source (requires [Rust 1.75+](https://rustup.rs/)):
 
 ```bash
 git clone https://github.com/ModernOps888/mcplex.git && cd mcplex
 cargo build --release
-./target/release/mcplex --config mcplex.toml
+
+# Create your config
+cp mcplex.toml my-config.toml
+# Edit my-config.toml: uncomment the servers you want
+
+# Run
+./target/release/mcplex --config my-config.toml
 ```
+
+> **Note:** Do not run `cargo install mcplex` from crates.io (that package name belongs to a separate project). To install via Cargo directly from this repository, use `cargo install --git https://github.com/ModernOps888/mcplex`.
 
 ---
 

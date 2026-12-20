@@ -10,13 +10,13 @@ name = "my-gateway"             # Gateway instance name
 # rate_limit_rps = 50            # Uncomment to limit requests/sec (0 = unlimited)
 
 [router]
-strategy = "keyword"            # "semantic", "keyword", or "passthrough"
+strategy = "keyword"            # "keyword" (default TF-IDF), "semantic" (256-dim FNV-1a n-gram hashing), or "passthrough"
 mode = "metatool"               # "metatool" (default), "passthrough", or "legacy"
-                                # metatool: 3 gateway tools — works with ALL standard MCP clients
+                                # metatool: 3 gateway tools, works with ALL standard MCP clients
                                 # passthrough: returns all real tools directly (no routing)
                                 # legacy: _mcplex_query param extension (requires custom client)
 top_k = 5                       # Max tools to return per query
-cache_embeddings = true         # Cache tool embeddings for faster routing
+cache_embeddings = true         # Cache n-gram feature vectors for faster repeated routing
 similarity_threshold = 0.1     # Minimum similarity score (0.0-1.0)
 
 [security]
@@ -96,13 +96,12 @@ audit_log_path = "./logs/audit.jsonl"  # Audit log file path
 # env = { SLACK_TOKEN = "${SLACK_TOKEN}" }
 # allowed_roles = ["admin"]
 
-# Example: The Forge MCP Server — multi-model orchestration & consensus arena
+# Example: The Forge MCP Server (multi-model orchestration & consensus arena)
 # Tools: forge_orchestrate, forge_build, forge_score, forge_consensus, forge_research, forge_chat
-# See: https://github.com/ModernOps888/the-forge
+# Note: not published on npm; build locally from https://github.com/ModernOps888/the-forge
 # [[servers]]
 # name = "forge"
-# command = "npx"
-# args = ["-y", "the-forge-mcp"]
+# command = "/path/to/the-forge-mcp"
 # allowed_tools = ["forge_orchestrate", "forge_build", "forge_score", "forge_consensus", "forge_research", "forge_chat"]
 # allowed_roles = ["developer", "admin"]
 

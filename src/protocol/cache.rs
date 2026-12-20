@@ -310,4 +310,52 @@ mod tests {
         // the same role does see its own cached result
         assert!(cache.get("get_record", Some("admin"), &args).is_some());
     }
+
+    #[test]
+    fn test_cross_server_fqn_cache_isolation() {
+        let cache = ToolCache::new(60, 100, vec![]);
+        let args = Some(serde_json::json!({"id": "42"}));
+
+        let github_payload = serde_json::json!({"server": "github", "login": "octocat"});
+        let ops_payload = serde_json::json!({"server": "ops", "login": "oncall"});
+
+        // Store under canonical FQN for github/get_user
+        cache.put(
+            "github/get_user",
+            Some("admin"),
+            &args,
+            github_payload.clone(),
+        );
+
+        // ops/get_user with identical role and args must NOT receive github's cached payload
+        assert!(cache.get("ops/get_user", Some("admin"), &args).is_none());
+
+        // Store distinct payload for ops/get_user and verify both stay isolated
+        cache.put("ops/get_user", Some("admin"), &args, ops_payload.clone());
+        assert_eq!(
+            cache.get("github/get_user", Some("admin"), &args),
+            Some(github_payload)
+        );
+        assert_eq!(
+            cache.get("ops/get_user", Some("admin"), &args),
+            Some(ops_payload)
+        );
+
+        // Custom server-scoped pattern must also respect FQN
+        let scoped = ToolCache::new(60, 100, vec!["github/custom_*".to_string()]);
+        scoped.put(
+            "github/custom_lookup",
+            None,
+            &args,
+            serde_json::json!({"ok": true}),
+        );
+        scoped.put(
+            "ops/custom_lookup",
+            None,
+            &args,
+            serde_json::json!({"ok": false}),
+        );
+        assert!(scoped.get("github/custom_lookup", None, &args).is_some());
+        assert!(scoped.get("ops/custom_lookup", None, &args).is_none());
+    }
 }
