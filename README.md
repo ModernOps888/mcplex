@@ -806,11 +806,21 @@ Contributions are welcome! Please:
 
 MIT License: see [LICENSE](LICENSE) for details.
 
-## 🔧 Recent Changes (v0.8.1: Model Context Window & Client Matrix Corrections)
+## 🔧 Recent Changes (v0.8.2: RBAC Resource/Prompt Hardening, FQN Disambiguation & Windows Stdio Fixes)
+
+- **Resource &amp; Prompt RBAC Wildcard Hardening (`src/security/rbac.rs`, `src/security/mod.rs`, `src/protocol/transport.rs`, `src/config.rs`)**: Restricted implicit server-wide resource and prompt access to full-server wildcards (`*`, `*/*`, `<server>/*`) so narrow tool patterns (such as `*/list_*` or `fs/read_file`) no longer grant server-wide `resources/*` or `prompts/*` access. Added explicit `allowed_resources`, `blocked_resources`, `allowed_prompts`, and `blocked_prompts` role options.
+- **Cross-Server FQN Cache Key Isolation (`src/protocol/transport.rs`, `src/protocol/cache.rs`)**: Keyed `ToolCache` lookups and stores by canonical `server/tool` FQN rather than bare tool name so identically named tools across different upstream servers never share cached results.
+- **Multi-Server Colliding Tool FQN Disambiguation (`src/protocol/multiplexer.rs`, `src/protocol/transport.rs`)**: Preserved bare-name collision tracking across 3+ upstream servers and emitted canonical `server/tool` FQN in `tools/list` and `mcplex_find_tools` (`name` and `fqn`) whenever a bare name is ambiguous.
+- **Windows `PATHEXT` Stdio Resolution, HTTP 202 Notifications, Hot-Reload Filter &amp; AgentLens Bearer Auth**: Resolved bare Windows stdio commands (`npx`, `node`, `uvx`, `python`) via `PATH` + `PATHEXT` without shell invocation, returned HTTP `202 Accepted` with empty body for JSON-RPC notifications, filtered file-watcher reload events to the target config filename, split `snake_case`/`kebab-case`/dotted identifiers in the keyword router, added `agentlens.api_key` (`AGENTLENS_API_KEY`) Bearer auth, and added `SECURITY.md` with GitHub Private Vulnerability Reporting (`56/56` Rust tests passing).
+
+<details>
+<summary>Previous (v0.8.1: Model Context Window &amp; Client Matrix Corrections)</summary>
 
 - **Corrected Model Context Windows (`README.md`, `mcplex.toml`, `src/observe/dashboard.rs`)**: Updated context window limits across docs, config reference, and dashboard UI to match December 2026 provider specs: `GPT-6.1 Terra` (`1.05M`), `GPT-6 Luna` (`1.05M`), `Claude Opus 5.5` / `Sonnet 5.5` / `Haiku 5.5` (`1M`), `Gemini 4 Carbon` / `Neon` (`1M`), `DeepSeek V4 Pro` (`1M`), `Grok 4.7` (`500K`), and `Llama 4` (`1M (Maverick) / 10M (Scout)`).
 - **MCP Client Naming Fix (`README.md`)**: Replaced non-existent `"Gemini Spark"` client label with `Gemini CLI / Google Antigravity`.
-- **Release & Changelog Sync (`Cargo.toml`, `CHANGELOG.md`)**: Bumped crate version to `0.8.1` and documented `0.8.0` and `0.8.1` releases in `CHANGELOG.md`.
+- **Release &amp; Changelog Sync (`Cargo.toml`, `CHANGELOG.md`)**: Bumped crate version to `0.8.1` and documented `0.8.0` and `0.8.1` releases in `CHANGELOG.md`.
+
+</details>
 
 <details>
 <summary>Previous (v0.8.0: CVE Remediation, Runtime Security Hardening &amp; Dec 2026 Models)</summary>

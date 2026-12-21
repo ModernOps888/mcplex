@@ -120,7 +120,7 @@ async with streamablehttp_client("http://127.0.0.1:3100/mcp") as (r, w, _):
 
 ## 📋 Minimal Config Example
 
-The simplest working config — one MCP server, no auth:
+The simplest working config (one MCP server, no auth):
 
 ```toml
 [gateway]
