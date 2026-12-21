@@ -61,16 +61,16 @@ Stdio servers are spawned at startup and kept alive for the gateway's lifetime. 
 
 ### 1. Install (One Command)
 
-**Windows (PowerShell, zero Rust required):**
+**Windows (PowerShell, zero Rust required, works under default ExecutionPolicy):**
 
 ```powershell
-irm https://github.com/ModernOps888/mcplex/releases/latest/download/install.ps1 -OutFile install.ps1; .\install.ps1
+$p="$env:TEMP\mcplex-install.ps1"; irm https://github.com/ModernOps888/mcplex/releases/latest/download/install.ps1 -OutFile $p; powershell -ExecutionPolicy Bypass -File $p; Remove-Item $p -Force
 ```
 
-**Linux / macOS (uses prebuilt release binary with SHA-256 verification when available, or falls back to Cargo):**
+**Linux / macOS (uses prebuilt release binary with fail-closed SHA-256 verification when available, or falls back to Cargo):**
 
 ```bash
-curl -fsSL https://github.com/ModernOps888/mcplex/releases/latest/download/install.sh -o install.sh && sh install.sh
+f="$(mktemp)" && curl -fsSL https://github.com/ModernOps888/mcplex/releases/latest/download/install.sh -o "$f" && sh "$f"; rm -f "$f"
 ```
 
 **Or build from source** ([Rust 1.75+](https://rustup.rs/)):

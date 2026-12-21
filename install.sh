@@ -2,17 +2,21 @@
 # One-command installer for MCPlex (Linux and macOS).
 #
 # Usage:
-#   curl -fsSL https://github.com/ModernOps888/mcplex/releases/latest/download/install.sh -o install.sh && sh install.sh
+#   f="$(mktemp)" && curl -fsSL https://github.com/ModernOps888/mcplex/releases/latest/download/install.sh -o "$f" && sh "$f"; rm -f "$f"
 #
 # Optional environment overrides:
 #   MCPLEX_VERSION=v0.8.2
 #   MCPLEX_INSTALL_DIR=$HOME/.local/bin
+#   MCPLEX_ALLOW_UNVERIFIED=1   # Opt-in only for legacy releases without checksums.txt
+#   MCPLEX_FORCE=1              # Allow cargo fallback to overwrite an existing mcplex binary
 
 set -eu
 
 REPO="ModernOps888/mcplex"
 INSTALL_DIR="${MCPLEX_INSTALL_DIR:-$HOME/.local/bin}"
 VERSION="${MCPLEX_VERSION:-}"
+ALLOW_UNVERIFIED="${MCPLEX_ALLOW_UNVERIFIED:-0}"
+FORCE_OVERWRITE="${MCPLEX_FORCE:-0}"
 
 detect_artifact() {
   os="$(uname -s)"
@@ -46,8 +50,12 @@ verify_sha256() {
   elif command -v shasum >/dev/null 2>&1; then
     actual="$(shasum -a 256 "$file_path" | awk '{print $1}')"
   else
-    echo "Warning: neither sha256sum nor shasum found; skipping SHA-256 verification." >&2
-    return 0
+    if [ "$ALLOW_UNVERIFIED" = "1" ]; then
+      echo "Warning: neither sha256sum nor shasum found; MCPLEX_ALLOW_UNVERIFIED=1 set, skipping SHA-256 verification." >&2
+      return 0
+    fi
+    echo "Error: neither sha256sum nor shasum is installed; cannot verify SHA-256 checksum." >&2
+    return 1
   fi
 
   if [ "$actual" != "$expected" ]; then
@@ -59,12 +67,27 @@ verify_sha256() {
 
 fallback_cargo_install() {
   if command -v cargo >/dev/null 2>&1; then
+    existing_bin="${CARGO_HOME:-$HOME/.cargo}/bin/mcplex"
+    if [ -x "$existing_bin" ] && [ "$FORCE_OVERWRITE" != "1" ]; then
+      echo "Error: existing binary found at $existing_bin." >&2
+      echo "Refusing to overwrite without confirmation (note: crates.io 'mcplex' is a separate project)." >&2
+      echo "Re-run with MCPLEX_FORCE=1 to replace it with ModernOps888/mcplex." >&2
+      exit 1
+    fi
     echo "Prebuilt binary for $(uname -s)/$(uname -m) is not published on this release yet."
     echo "Installing from GitHub via Cargo (note: crates.io 'mcplex' is a separate project)..."
-    if [ -n "$VERSION" ]; then
-      cargo install --git "https://github.com/$REPO" --tag "$VERSION" --locked --force
+    if [ "$FORCE_OVERWRITE" = "1" ]; then
+      if [ -n "$VERSION" ]; then
+        cargo install --git "https://github.com/$REPO" --tag "$VERSION" --locked --force
+      else
+        cargo install --git "https://github.com/$REPO" --locked --force
+      fi
     else
-      cargo install --git "https://github.com/$REPO" --locked --force
+      if [ -n "$VERSION" ]; then
+        cargo install --git "https://github.com/$REPO" --tag "$VERSION" --locked
+      else
+        cargo install --git "https://github.com/$REPO" --locked
+      fi
     fi
     echo "MCPlex installed via Cargo. Verify with: mcplex --version"
     exit 0
@@ -115,7 +138,12 @@ if curl -fsSL "$BASE_URL/checksums.txt" -o "$TMP_SUMS" 2>/dev/null; then
   fi
   verify_sha256 "$TMP_BIN" "$EXPECTED_HASH"
 else
-  echo "Warning: checksums.txt not found for release $LABEL; skipping SHA-256 verification." >&2
+  if [ "$ALLOW_UNVERIFIED" != "1" ]; then
+    echo "Error: failed to download checksums.txt for release $LABEL; refusing unverified install." >&2
+    echo "Set MCPLEX_ALLOW_UNVERIFIED=1 only if intentionally installing a legacy release without checksums." >&2
+    exit 1
+  fi
+  echo "Warning: MCPLEX_ALLOW_UNVERIFIED=1 set; proceeding without SHA-256 verification for release $LABEL." >&2
 fi
 
 mkdir -p "$INSTALL_DIR"

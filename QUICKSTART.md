@@ -13,16 +13,16 @@ Get MCPlex running in **under 2 minutes**. Pick your preferred method:
 
 ## ⚡ One-Command Install
 
-**Windows (PowerShell):** Downloads the prebuilt `mcplex-windows-x86_64.exe` binary from GitHub Releases, verifies its SHA-256 checksum against `checksums.txt`, installs to `%LOCALAPPDATA%\mcplex\bin\mcplex.exe`, and adds it to your user `PATH`:
+**Windows (PowerShell):** Downloads the prebuilt `mcplex-windows-x86_64.exe` binary from GitHub Releases, strictly verifies its SHA-256 checksum against `checksums.txt` (fail-closed), installs to `%LOCALAPPDATA%\mcplex\bin\mcplex.exe`, and adds it to your user `PATH`:
 
 ```powershell
-irm https://github.com/ModernOps888/mcplex/releases/latest/download/install.ps1 -OutFile install.ps1; .\install.ps1
+$p="$env:TEMP\mcplex-install.ps1"; irm https://github.com/ModernOps888/mcplex/releases/latest/download/install.ps1 -OutFile $p; powershell -ExecutionPolicy Bypass -File $p; Remove-Item $p -Force
 ```
 
-**Linux / macOS:** Downloads a prebuilt release binary (with SHA-256 verification) when published for your OS/arch, or automatically falls back to `cargo install --git`:
+**Linux / macOS:** Downloads a prebuilt release binary (with fail-closed SHA-256 verification) when published for your OS/arch, or automatically falls back to `cargo install --git`:
 
 ```bash
-curl -fsSL https://github.com/ModernOps888/mcplex/releases/latest/download/install.sh -o install.sh && sh install.sh
+f="$(mktemp)" && curl -fsSL https://github.com/ModernOps888/mcplex/releases/latest/download/install.sh -o "$f" && sh "$f"; rm -f "$f"
 ```
 
 Verify installation:

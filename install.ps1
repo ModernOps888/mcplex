@@ -3,16 +3,17 @@
     One-command installer for MCPlex on Windows (x86_64).
 .DESCRIPTION
     Downloads the prebuilt MCPlex release binary from GitHub Releases,
-    verifies its SHA-256 checksum against checksums.txt, installs it to
-    %LOCALAPPDATA%\mcplex\bin\mcplex.exe, and adds that directory to the
-    current user's PATH.
+    strictly verifies its SHA-256 checksum against checksums.txt (fail-closed),
+    installs it to %LOCALAPPDATA%\mcplex\bin\mcplex.exe, and adds that directory
+    to the current user's PATH.
 
     Usage:
-      irm https://github.com/ModernOps888/mcplex/releases/latest/download/install.ps1 -OutFile install.ps1; .\install.ps1
+      $p="$env:TEMP\mcplex-install.ps1"; irm https://github.com/ModernOps888/mcplex/releases/latest/download/install.ps1 -OutFile $p; powershell -ExecutionPolicy Bypass -File $p; Remove-Item $p -Force
 
     Optional environment overrides:
-      $env:MCPLEX_VERSION     = "v0.8.2"
-      $env:MCPLEX_INSTALL_DIR = "$env:LOCALAPPDATA\mcplex\bin"
+      $env:MCPLEX_VERSION          = "v0.8.2"
+      $env:MCPLEX_INSTALL_DIR      = "$env:LOCALAPPDATA\mcplex\bin"
+      $env:MCPLEX_ALLOW_UNVERIFIED = "1"   # Opt-in only for legacy pre-v0.8.2 releases without checksums.txt
 #>
 $ErrorActionPreference = 'Stop'
 
@@ -20,6 +21,7 @@ $Repo = 'ModernOps888/mcplex'
 $Artifact = 'mcplex-windows-x86_64.exe'
 $InstallDir = if ($env:MCPLEX_INSTALL_DIR) { $env:MCPLEX_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA 'mcplex\bin' }
 $Version = if ($env:MCPLEX_VERSION) { $env:MCPLEX_VERSION.Trim() } else { '' }
+$AllowUnverified = ($env:MCPLEX_ALLOW_UNVERIFIED -eq '1')
 
 if ($Version) {
     if (-not $Version.StartsWith('v')) { $Version = "v$Version" }
@@ -48,7 +50,10 @@ try {
         Invoke-WebRequest -Uri $ChecksumsUrl -OutFile $TmpChecksums -UseBasicParsing
         $ChecksumsAvailable = $true
     } catch {
-        Write-Warning "checksums.txt not found for release $Label; skipping SHA-256 verification."
+        if (-not $AllowUnverified) {
+            throw "Refusing unverified install: failed to download checksums.txt for release $Label. Set `$env:MCPLEX_ALLOW_UNVERIFIED='1' only if intentionally installing a legacy release without checksums."
+        }
+        Write-Warning "MCPLEX_ALLOW_UNVERIFIED=1 set; proceeding without SHA-256 verification for release $Label."
     }
 
     if ($ChecksumsAvailable) {
@@ -57,6 +62,9 @@ try {
             throw "Entry for $Artifact was not found in checksums.txt."
         }
         $ExpectedHash = ($ExpectedLine.Trim() -split '\s+')[0].ToLowerInvariant()
+        if ($ExpectedHash -notmatch '^[0-9a-f]{64}$') {
+            throw "Invalid SHA-256 digest format in checksums.txt for $Artifact."
+        }
         $ActualHash = (Get-FileHash -Path $TmpBin -Algorithm SHA256).Hash.ToLowerInvariant()
         if ($ActualHash -ne $ExpectedHash) {
             throw "SHA-256 checksum mismatch for $Artifact. Expected $ExpectedHash, got $ActualHash."

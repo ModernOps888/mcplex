@@ -44,6 +44,8 @@ jobs:
         run: cargo test --all-features
 
       - name: Build release binary
+        env:
+          RUSTFLAGS: --remap-path-prefix=${{ github.workspace }}=/src --remap-path-prefix=${{ runner.temp }}=/tmp
         run: cargo build --release --target ${{ matrix.target }}
 
       - name: Rename binary (Unix)
@@ -94,12 +96,12 @@ jobs:
 
             ```powershell
             # Windows (PowerShell)
-            irm https://github.com/ModernOps888/mcplex/releases/download/${{ github.ref_name }}/install.ps1 -OutFile install.ps1; .\install.ps1
+            $p="$env:TEMP\mcplex-install.ps1"; irm https://github.com/ModernOps888/mcplex/releases/download/${{ github.ref_name }}/install.ps1 -OutFile $p; powershell -ExecutionPolicy Bypass -File $p; Remove-Item $p -Force
             ```
 
             ```bash
             # Linux / macOS
-            curl -fsSL https://github.com/ModernOps888/mcplex/releases/download/${{ github.ref_name }}/install.sh -o install.sh && sh install.sh
+            f="$(mktemp)" && curl -fsSL https://github.com/ModernOps888/mcplex/releases/download/${{ github.ref_name }}/install.sh -o "$f" && sh "$f"; rm -f "$f"
             ```
 
             ### Downloads
