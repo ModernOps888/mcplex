@@ -59,9 +59,21 @@ Stdio servers are spawned at startup and kept alive for the gateway's lifetime. 
 
 ## ⚡ Quick Start
 
-### 1. Build from Source
+### 1. Install (One Command)
 
-Prebuilt GitHub Release binaries are not currently published. Build from source with [Rust 1.75+](https://rustup.rs/):
+**Windows (PowerShell, zero Rust required):**
+
+```powershell
+irm https://github.com/ModernOps888/mcplex/releases/latest/download/install.ps1 -OutFile install.ps1; .\install.ps1
+```
+
+**Linux / macOS (uses prebuilt release binary with SHA-256 verification when available, or falls back to Cargo):**
+
+```bash
+curl -fsSL https://github.com/ModernOps888/mcplex/releases/latest/download/install.sh -o install.sh && sh install.sh
+```
+
+**Or build from source** ([Rust 1.75+](https://rustup.rs/)):
 
 ```bash
 git clone https://github.com/ModernOps888/mcplex.git
@@ -69,7 +81,7 @@ cd mcplex
 cargo build --release
 ```
 
-> **Note:** If installing with Cargo, use `cargo install --git https://github.com/ModernOps888/mcplex` rather than `cargo install mcplex` (the `mcplex` crate name on crates.io is a separate project).
+> **Note:** If installing with Cargo, use `cargo install --git https://github.com/ModernOps888/mcplex --locked` rather than `cargo install mcplex` (the `mcplex` crate name on crates.io is a separate project).
 
 ### 2. Configure
 
@@ -789,7 +801,7 @@ With this setup, your agents can invoke Forge tools (multi-model orchestration, 
 - **Security boundary (access control, not content inspection):** MCPlex enforces gateway-level API-key authentication, per-IP rate limiting, RBAC over tools/resources/prompts, per-server allowlists/blocklists, tool-name and JSON size/depth validation (64KB / depth 16), and sensitive-key redaction in `audit.jsonl`. It does not scan upstream tool descriptions for MCP tool poisoning or inspect tool arguments/results for prompt injection, SQL injection, or path traversal. Connect only trusted upstream servers and sandbox each server independently.
 - **Approximate `Tokens Saved` telemetry and discovery trade-off:** `metatool` mode shrinks the initial `tools/list` response to 3 meta-tools (~260 tokens), but calling a tool requires a `mcplex_find_tools` round-trip that returns up to `top_k` full schemas and adds one LLM turn. The dashboard's `Tokens Saved` counter is an approximate estimate (`~200` tokens per omitted tool per discovery/list call), not an exact tokenizer measurement.
 - **Partial hot-reload scope:** Editing the config file at runtime reloads RBAC roles, allowlists/blocklists, API keys, rate limits, and router settings. Changes to `[[servers]]`, `[cache]`, or `[agentlens]` require restarting `mcplex`.
-- **Installation, Docker, and Windows stdio notes:** Prebuilt GitHub Release binaries are not currently published; build from source with `cargo build --release`. The minimal `debian:bookworm-slim` Docker image does not bundle Node.js or Python, so stdio servers using `npx`/`uvx` require a custom image (remote Streamable HTTP servers work out of the box). On native Windows, specify `.cmd`/`.exe` (for example `command = "npx.cmd"`) for batch-wrapped CLI executables.
+- **Installation, Docker, and Windows stdio notes:** Prebuilt Windows `x86_64` binaries with SHA-256 `checksums.txt` are published on GitHub Releases (`install.ps1`); on Linux/macOS, `install.sh` downloads a matching prebuilt release binary when published or automatically falls back to `cargo install --git https://github.com/ModernOps888/mcplex --locked`. The minimal `debian:bookworm-slim` Docker image does not bundle Node.js or Python, so stdio servers using `npx`/`uvx` require a custom image (remote Streamable HTTP servers work out of the box). On native Windows, bare commands such as `npx`, `node`, `uvx`, and `python` are automatically resolved via `PATH` + `PATHEXT`.
 
 ## Contributing
 

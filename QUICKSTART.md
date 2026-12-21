@@ -4,9 +4,32 @@ Get MCPlex running in **under 2 minutes**. Pick your preferred method:
 
 | Method | Time | Best For |
 |--------|------|----------|
-| [🔧 Build from Source](#build-from-source) | ~90s | Recommended (local & production) |
+| [⚡ One-Command Install](#one-command-install) | ~10s | Fastest setup (Windows prebuilt binary, Linux/macOS binary or Cargo fallback) |
+| [🔧 Build from Source](#build-from-source) | ~90s | Local & production builds from source |
 | [🐳 Docker](#docker) | ~60s | Containerized HTTP upstreams, CI/CD |
 | [🚀 Service Deployment](README.md#running-as-a-service-deployment) | ~10m | Persistent Background Services |
+
+---
+
+## ⚡ One-Command Install
+
+**Windows (PowerShell):** Downloads the prebuilt `mcplex-windows-x86_64.exe` binary from GitHub Releases, verifies its SHA-256 checksum against `checksums.txt`, installs to `%LOCALAPPDATA%\mcplex\bin\mcplex.exe`, and adds it to your user `PATH`:
+
+```powershell
+irm https://github.com/ModernOps888/mcplex/releases/latest/download/install.ps1 -OutFile install.ps1; .\install.ps1
+```
+
+**Linux / macOS:** Downloads a prebuilt release binary (with SHA-256 verification) when published for your OS/arch, or automatically falls back to `cargo install --git`:
+
+```bash
+curl -fsSL https://github.com/ModernOps888/mcplex/releases/latest/download/install.sh -o install.sh && sh install.sh
+```
+
+Verify installation:
+
+```bash
+mcplex --version
+```
 
 ---
 
@@ -54,7 +77,7 @@ docker run -p 3100:3100 -p 9090:9090 \
 
 ## 🔧 Build from Source
 
-Prebuilt GitHub Release binaries are not currently published. Build the single Rust binary directly from source (requires [Rust 1.75+](https://rustup.rs/)):
+To build the single Rust binary directly from source (requires [Rust 1.75+](https://rustup.rs/)):
 
 ```bash
 git clone https://github.com/ModernOps888/mcplex.git && cd mcplex

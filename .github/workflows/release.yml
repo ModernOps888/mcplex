@@ -70,6 +70,13 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           path: artifacts
+          merge-multiple: true
+
+      - name: Stage installer scripts and SHA-256 checksums
+        run: |
+          cp install.sh install.ps1 artifacts/
+          cd artifacts
+          sha256sum mcplex-* install.sh install.ps1 > checksums.txt
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
@@ -83,6 +90,18 @@ jobs:
 
             See [CHANGELOG.md](https://github.com/ModernOps888/mcplex/blob/master/CHANGELOG.md) for full release notes.
 
+            ### One-Command Install
+
+            ```powershell
+            # Windows (PowerShell)
+            irm https://github.com/ModernOps888/mcplex/releases/download/${{ github.ref_name }}/install.ps1 -OutFile install.ps1; .\install.ps1
+            ```
+
+            ```bash
+            # Linux / macOS
+            curl -fsSL https://github.com/ModernOps888/mcplex/releases/download/${{ github.ref_name }}/install.sh -o install.sh && sh install.sh
+            ```
+
             ### Downloads
 
             | Platform | Binary |
@@ -91,15 +110,10 @@ jobs:
             | macOS (Intel) | `mcplex-macos-x86_64` |
             | macOS (Apple Silicon) | `mcplex-macos-aarch64` |
             | Windows (x86_64) | `mcplex-windows-x86_64.exe` |
-
-            ### Quick Start
-            ```bash
-            chmod +x mcplex-*  # Unix only
-            ./mcplex-linux-x86_64 --config mcplex.toml
-            ```
+            | Checksums | `checksums.txt` |
 
             See [README](https://github.com/ModernOps888/mcplex#readme) for full documentation.
           files: |
-            artifacts/**/*
+            artifacts/*
           draft: false
           prerelease: false
