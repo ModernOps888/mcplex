@@ -818,12 +818,20 @@ Contributions are welcome! Please:
 
 MIT License: see [LICENSE](LICENSE) for details.
 
-## 🔧 Recent Changes (v0.8.2: RBAC Resource/Prompt Hardening, FQN Disambiguation & Windows Stdio Fixes)
+## 🔧 Recent Changes (v0.8.3: Fail-Closed API Key Revocation & Hot-Reload Auth Hardening)
+
+- **Fail-Closed API Key Revocation (`GHSA-5q48-rw4j-gm3h`, `src/protocol/transport.rs`, `src/config.rs`, `src/main.rs`)**: Fixed a fail-open condition where setting `enabled = false` on the final managed entry in `[api_keys]` (without a static `gateway.api_key`) caused `/mcp` and `/sse` to stop requiring authentication instead of returning `HTTP 401`. Authentication now remains enforced whenever any `[api_keys]` entry exists (including when all entries are disabled), whenever `security.enable_rbac = true`, whenever `gateway.require_auth = true`, or once authentication has been active during the running session across hot-reloads (applied to both gateway and dashboard `/api/*`). Reported via coordinated disclosure by [@LHMisme420](https://github.com/LHMisme420).
+- **Whitespace Secret &amp; Policy Validation (`src/config.rs`)**: Rejected whitespace-only strings in `gateway.api_key`, `gateway.dashboard_api_key`, `api_keys` keys, and role bindings, and added 7 regression tests (`63/63` Rust tests passing).
+
+<details>
+<summary>Previous (v0.8.2: RBAC Resource/Prompt Hardening, FQN Disambiguation &amp; Windows Stdio Fixes)</summary>
 
 - **Resource &amp; Prompt RBAC Wildcard Hardening (`src/security/rbac.rs`, `src/security/mod.rs`, `src/protocol/transport.rs`, `src/config.rs`)**: Restricted implicit server-wide resource and prompt access to full-server wildcards (`*`, `*/*`, `<server>/*`) so narrow tool patterns (such as `*/list_*` or `fs/read_file`) no longer grant server-wide `resources/*` or `prompts/*` access. Added explicit `allowed_resources`, `blocked_resources`, `allowed_prompts`, and `blocked_prompts` role options.
 - **Cross-Server FQN Cache Key Isolation (`src/protocol/transport.rs`, `src/protocol/cache.rs`)**: Keyed `ToolCache` lookups and stores by canonical `server/tool` FQN rather than bare tool name so identically named tools across different upstream servers never share cached results.
 - **Multi-Server Colliding Tool FQN Disambiguation (`src/protocol/multiplexer.rs`, `src/protocol/transport.rs`)**: Preserved bare-name collision tracking across 3+ upstream servers and emitted canonical `server/tool` FQN in `tools/list` and `mcplex_find_tools` (`name` and `fqn`) whenever a bare name is ambiguous.
 - **Windows `PATHEXT` Stdio Resolution, HTTP 202 Notifications, Hot-Reload Filter &amp; AgentLens Bearer Auth**: Resolved bare Windows stdio commands (`npx`, `node`, `uvx`, `python`) via `PATH` + `PATHEXT` without shell invocation, returned HTTP `202 Accepted` with empty body for JSON-RPC notifications, filtered file-watcher reload events to the target config filename, split `snake_case`/`kebab-case`/dotted identifiers in the keyword router, added `agentlens.api_key` (`AGENTLENS_API_KEY`) Bearer auth, and added `SECURITY.md` with GitHub Private Vulnerability Reporting (`56/56` Rust tests passing).
+
+</details>
 
 <details>
 <summary>Previous (v0.8.1: Model Context Window &amp; Client Matrix Corrections)</summary>

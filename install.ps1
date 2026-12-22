@@ -11,7 +11,7 @@
       $p="$env:TEMP\mcplex-install.ps1"; irm https://github.com/ModernOps888/mcplex/releases/latest/download/install.ps1 -OutFile $p; powershell -ExecutionPolicy Bypass -File $p; Remove-Item $p -Force
 
     Optional environment overrides:
-      $env:MCPLEX_VERSION          = "v0.8.2"
+      $env:MCPLEX_VERSION          = "v0.8.3"
       $env:MCPLEX_INSTALL_DIR      = "$env:LOCALAPPDATA\mcplex\bin"
       $env:MCPLEX_ALLOW_UNVERIFIED = "1"   # Opt-in only for legacy pre-v0.8.2 releases without checksums.txt
 #>

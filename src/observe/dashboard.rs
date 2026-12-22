@@ -96,9 +96,11 @@ async fn dashboard_security_headers_middleware(
 }
 
 /// Gate dashboard `/api/*` routes behind `gateway.dashboard_api_key` when configured.
-/// Reads the key dynamically from `state.config` so hot-reload updates take effect immediately.
+/// Reads the key dynamically from `state.config` so hot-reload rotations take effect immediately,
+/// and latches `dashboard_auth_ever_enabled` so accidentally deleting `dashboard_api_key` during
+/// a hot-reload fails closed with HTTP 401 instead of exposing `/api/*` unauthenticated.
 /// Exempt `GET /` (the static HTML shell) so a browser can load the UI and prompt for the key.
-async fn dashboard_auth_middleware(
+pub(crate) async fn dashboard_auth_middleware(
     State(state): State<Arc<AppState>>,
     request: axum::extract::Request,
     next: axum::middleware::Next,
@@ -108,19 +110,29 @@ async fn dashboard_auth_middleware(
     }
 
     let expected_key = state.config.read().await.gateway.dashboard_api_key.clone();
-    let Some(expected_key) = expected_key else {
+    if expected_key.is_some() {
+        state
+            .dashboard_auth_ever_enabled
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+    let auth_required = expected_key.is_some()
+        || state
+            .dashboard_auth_ever_enabled
+            .load(std::sync::atomic::Ordering::SeqCst);
+    if !auth_required {
         return next.run(request).await;
-    };
+    }
 
-    let authorized = extract_api_key(&request)
-        .map(|provided| constant_time_eq(&provided, &expected_key))
-        .unwrap_or(false);
+    let authorized = match (extract_api_key(&request), expected_key.as_deref()) {
+        (Some(provided), Some(expected)) => constant_time_eq(&provided, expected),
+        _ => false,
+    };
 
     if !authorized {
         return (
             axum::http::StatusCode::UNAUTHORIZED,
             Json(serde_json::json!({
-                "error": "Unauthorized — provide dashboard API key via Authorization: Bearer <key> or X-API-Key header"
+                "error": "Unauthorized - provide dashboard API key via Authorization: Bearer <key> or X-API-Key header"
             })),
         )
             .into_response();

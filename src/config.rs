@@ -57,6 +57,49 @@ pub struct GatewayConfig {
     /// Localhost / loopback origins and the configured bind address are always allowed.
     #[serde(default)]
     pub cors_origins: Vec<String>,
+    /// Explicit gateway authentication policy override:
+    /// - `None` (default): require auth whenever `api_key`, any `api_keys` entry (even disabled),
+    ///   or `security.enable_rbac` is configured, and stay fail-closed across hot-reloads.
+    /// - `Some(true)`: always require auth on `/mcp` and `/sse` (fails closed with 401 if no valid key exists).
+    /// - `Some(false)`: explicitly allow unauthenticated access when no keys or RBAC are configured.
+    #[serde(default)]
+    pub require_auth: Option<bool>,
+}
+
+impl AppConfig {
+    /// Returns true when gateway authentication is configured as required on this snapshot.
+    /// Checks `!self.api_keys.is_empty()` rather than only enabled keys so disabling or revoking
+    /// the final managed API key fails closed with HTTP 401 instead of disabling authentication.
+    pub fn is_gateway_auth_configured(&self) -> bool {
+        self.gateway.require_auth == Some(true)
+            || self.gateway.api_key.is_some()
+            || !self.api_keys.is_empty()
+            || self.security.enable_rbac
+    }
+
+    /// Returns true when dashboard `/api/*` authentication is configured on this snapshot.
+    pub fn is_dashboard_auth_configured(&self) -> bool {
+        self.gateway.dashboard_api_key.is_some()
+    }
+
+    /// Synchronize fail-closed session authentication latches with a newly loaded configuration.
+    /// Once gateway or dashboard authentication has been enabled during a process session,
+    /// removing keys on hot-reload keeps the latch set (`true`) unless `gateway.require_auth`
+    /// is explicitly set to `Some(false)`.
+    pub fn update_auth_session_latches(
+        &self,
+        auth_ever_enabled: &std::sync::atomic::AtomicBool,
+        dashboard_auth_ever_enabled: &std::sync::atomic::AtomicBool,
+    ) {
+        if self.is_gateway_auth_configured() {
+            auth_ever_enabled.store(true, std::sync::atomic::Ordering::SeqCst);
+        } else if self.gateway.require_auth == Some(false) {
+            auth_ever_enabled.store(false, std::sync::atomic::Ordering::SeqCst);
+        }
+        if self.is_dashboard_auth_configured() {
+            dashboard_auth_ever_enabled.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -477,23 +520,44 @@ fn validate_config(config: &AppConfig) -> anyhow::Result<()> {
     // empty string rather than None — silently turning "auth required" into
     // "auth is a no-op" (an empty bearer token would match). Treat that as a
     // hard config error rather than a silent bypass.
-    if config.gateway.api_key.as_deref() == Some("") {
+    if config
+        .gateway
+        .api_key
+        .as_deref()
+        .is_some_and(|s| s.trim().is_empty())
+    {
         anyhow::bail!(
-            "gateway.api_key resolved to an empty string — check that its ${{ENV_VAR}} is set"
+            "gateway.api_key resolved to an empty or whitespace-only string - check that its ${{ENV_VAR}} is set"
         );
     }
-    if config.gateway.dashboard_api_key.as_deref() == Some("") {
+    if config
+        .gateway
+        .dashboard_api_key
+        .as_deref()
+        .is_some_and(|s| s.trim().is_empty())
+    {
         anyhow::bail!(
-            "gateway.dashboard_api_key resolved to an empty string — check that its ${{ENV_VAR}} is set"
+            "gateway.dashboard_api_key resolved to an empty or whitespace-only string - check that its ${{ENV_VAR}} is set"
         );
     }
     for (key, cfg) in &config.api_keys {
-        if key.is_empty() {
-            anyhow::bail!("api_keys contains an empty key — check its ${{ENV_VAR}} is set");
+        if key.trim().is_empty() {
+            anyhow::bail!(
+                "api_keys contains an empty or whitespace-only key - check its ${{ENV_VAR}} is set"
+            );
         }
-        if cfg.role.is_empty() {
-            anyhow::bail!("api_keys.\"{}\".role must not be empty", key);
+        if cfg.role.trim().is_empty() {
+            anyhow::bail!("api_keys.\"{}\".role must not be empty or whitespace-only", key);
         }
+    }
+    if config.gateway.require_auth == Some(false)
+        && (config.gateway.api_key.is_some()
+            || !config.api_keys.is_empty()
+            || config.security.enable_rbac)
+    {
+        anyhow::bail!(
+            "gateway.require_auth cannot be false while gateway.api_key, api_keys, or security.enable_rbac is configured"
+        );
     }
 
     // RBAC only has an effect when the gateway can determine a caller's role,
@@ -597,6 +661,12 @@ pub async fn watch_config(config_path: &str, state: Arc<crate::AppState>) -> any
                             rt.block_on(async {
                                 // Update config
                                 *state.config.write().await = new_config_clone.clone();
+
+                                // Update fail-closed session auth latches
+                                new_config_clone.update_auth_session_latches(
+                                    &state.auth_ever_enabled,
+                                    &state.dashboard_auth_ever_enabled,
+                                );
 
                                 // Update security engine
                                 *state.security.write().await =
@@ -770,5 +840,98 @@ mod tests {
         .expect("agentlens with api_key parses");
         assert!(with_key.agentlens.enabled);
         assert_eq!(with_key.agentlens.api_key.as_deref(), Some("al-secret-key"));
+    }
+
+    #[test]
+    fn whitespace_only_api_keys_and_contradictory_require_auth_are_rejected() {
+        let mut cfg: AppConfig = toml::from_str("[gateway]\n").expect("minimal config");
+        cfg.gateway.api_key = Some("   \t  ".to_string());
+        assert!(validate_config(&cfg).is_err());
+
+        let mut dash_cfg: AppConfig = toml::from_str("[gateway]\n").expect("minimal config");
+        dash_cfg.gateway.dashboard_api_key = Some("   ".to_string());
+        assert!(validate_config(&dash_cfg).is_err());
+
+        let mut key_cfg: AppConfig = toml::from_str("[gateway]\n").expect("minimal config");
+        key_cfg.api_keys.insert(
+            "   ".to_string(),
+            ApiKeyConfig {
+                role: "developer".to_string(),
+                description: String::new(),
+                enabled: true,
+            },
+        );
+        assert!(validate_config(&key_cfg).is_err());
+
+        let mut role_cfg: AppConfig = toml::from_str("[gateway]\n").expect("minimal config");
+        role_cfg.api_keys.insert(
+            "sk-valid".to_string(),
+            ApiKeyConfig {
+                role: "   ".to_string(),
+                description: String::new(),
+                enabled: true,
+            },
+        );
+        assert!(validate_config(&role_cfg).is_err());
+
+        let mut conflict_cfg: AppConfig = toml::from_str("[gateway]\nrequire_auth = false\n")
+            .expect("require_auth = false parses");
+        assert!(validate_config(&conflict_cfg).is_ok());
+        conflict_cfg.api_keys.insert(
+            "sk-valid".to_string(),
+            ApiKeyConfig {
+                role: "developer".to_string(),
+                description: String::new(),
+                enabled: false,
+            },
+        );
+        assert!(validate_config(&conflict_cfg).is_err());
+    }
+
+    #[test]
+    fn reloaded_config_latches_stay_fail_closed_until_explicit_false() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let gw_latch = AtomicBool::new(false);
+        let dash_latch = AtomicBool::new(false);
+
+        // 1. Unauthenticated default config leaves latches false
+        let open_cfg: AppConfig = toml::from_str("[gateway]\n").expect("minimal config");
+        open_cfg.update_auth_session_latches(&gw_latch, &dash_latch);
+        assert!(!gw_latch.load(Ordering::SeqCst));
+        assert!(!dash_latch.load(Ordering::SeqCst));
+
+        // 2. Enabling a managed key + dashboard key latches both true
+        let mut authed_cfg = open_cfg.clone();
+        authed_cfg.api_keys.insert(
+            "sk-1".to_string(),
+            ApiKeyConfig {
+                role: "developer".to_string(),
+                description: String::new(),
+                enabled: true,
+            },
+        );
+        authed_cfg.gateway.dashboard_api_key = Some("dash-key".to_string());
+        authed_cfg.update_auth_session_latches(&gw_latch, &dash_latch);
+        assert!(gw_latch.load(Ordering::SeqCst));
+        assert!(dash_latch.load(Ordering::SeqCst));
+
+        // 3. Reloading a config with keys deleted (require_auth = None) MUST NOT clear latches
+        open_cfg.update_auth_session_latches(&gw_latch, &dash_latch);
+        assert!(
+            gw_latch.load(Ordering::SeqCst),
+            "require_auth = None reload must keep gateway auth latch fail-closed"
+        );
+        assert!(
+            dash_latch.load(Ordering::SeqCst),
+            "reload without dashboard_api_key must keep dashboard auth latch fail-closed"
+        );
+
+        // 4. Only explicit gateway.require_auth = Some(false) clears the gateway latch
+        let mut explicit_off = open_cfg;
+        explicit_off.gateway.require_auth = Some(false);
+        explicit_off.update_auth_session_latches(&gw_latch, &dash_latch);
+        assert!(!gw_latch.load(Ordering::SeqCst));
+        assert!(dash_latch.load(Ordering::SeqCst));
     }
 }

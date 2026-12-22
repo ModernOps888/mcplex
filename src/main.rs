@@ -36,6 +36,10 @@ pub struct AppState {
     pub rate_limiter: std::sync::Arc<crate::protocol::transport::RateLimiter>,
     /// v0.4.0: AgentLens bridge for forwarding events to timeline UI (opt-in)
     pub agentlens: Option<std::sync::Arc<AgentLensBridge>>,
+    /// v0.8.3: Fail-closed session latch once gateway authentication has been enabled
+    pub auth_ever_enabled: std::sync::atomic::AtomicBool,
+    /// v0.8.3: Fail-closed session latch once dashboard authentication has been enabled
+    pub dashboard_auth_ever_enabled: std::sync::atomic::AtomicBool,
 }
 
 #[derive(clap::Parser)]
@@ -205,6 +209,9 @@ async fn run() -> anyhow::Result<()> {
         app_config.gateway.rate_limit_rps,
     ));
 
+    let initial_gateway_auth = app_config.is_gateway_auth_configured();
+    let initial_dashboard_auth = app_config.is_dashboard_auth_configured();
+
     // Build shared state
     let state = Arc::new(AppState {
         config: RwLock::new(app_config.clone()),
@@ -215,6 +222,8 @@ async fn run() -> anyhow::Result<()> {
         cache,
         rate_limiter,
         agentlens,
+        auth_ever_enabled: std::sync::atomic::AtomicBool::new(initial_gateway_auth),
+        dashboard_auth_ever_enabled: std::sync::atomic::AtomicBool::new(initial_dashboard_auth),
     });
 
     // Start the hot-reload watcher

@@ -5,7 +5,7 @@
 #   f="$(mktemp)" && curl -fsSL https://github.com/ModernOps888/mcplex/releases/latest/download/install.sh -o "$f" && sh "$f"; rm -f "$f"
 #
 # Optional environment overrides:
-#   MCPLEX_VERSION=v0.8.2
+#   MCPLEX_VERSION=v0.8.3
 #   MCPLEX_INSTALL_DIR=$HOME/.local/bin
 #   MCPLEX_ALLOW_UNVERIFIED=1   # Opt-in only for legacy releases without checksums.txt
 #   MCPLEX_FORCE=1              # Allow cargo fallback to overwrite an existing mcplex binary

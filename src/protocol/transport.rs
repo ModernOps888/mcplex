@@ -1529,7 +1529,12 @@ async fn auth_and_rate_limit_middleware(
         return next.run(request).await;
     }
 
-    let (api_key, enabled_keys): (Option<String>, Vec<(String, String)>) = {
+    let (api_key, enabled_keys, config_requires_auth, explicit_opt_out): (
+        Option<String>,
+        Vec<(String, String)>,
+        bool,
+        bool,
+    ) = {
         let cfg = app_state.config.read().await;
         let keys = cfg
             .api_keys
@@ -1537,10 +1542,33 @@ async fn auth_and_rate_limit_middleware(
             .filter(|(_, c)| c.enabled)
             .map(|(k, c)| (k.clone(), c.role.clone()))
             .collect();
-        (cfg.gateway.api_key.clone(), keys)
+        (
+            cfg.gateway.api_key.clone(),
+            keys,
+            cfg.is_gateway_auth_configured(),
+            cfg.gateway.require_auth == Some(false),
+        )
     };
 
-    let auth_required = api_key.is_some() || !enabled_keys.is_empty();
+    if config_requires_auth {
+        app_state
+            .auth_ever_enabled
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+    } else if explicit_opt_out {
+        app_state
+            .auth_ever_enabled
+            .store(false, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    // Fail-closed authentication enforcement (GHSA-5q48-rw4j-gm3h):
+    // Require valid credentials whenever static `api_key`, any `api_keys` entry (including
+    // when all entries are disabled/revoked), `security.enable_rbac`, `gateway.require_auth = true`,
+    // or a previously authenticated session latch is active.
+    let auth_required = config_requires_auth
+        || (!explicit_opt_out
+            && app_state
+                .auth_ever_enabled
+                .load(std::sync::atomic::Ordering::SeqCst));
     let mut trusted_role: Option<String> = None;
 
     // Check API key(s) in constant time across all configured keys (no early exit)
@@ -1730,6 +1758,9 @@ mod tests {
         );
         let multiplexer = crate::protocol::multiplexer::Multiplexer::from_tools_for_test(tools);
 
+        let initial_gateway_auth = config.is_gateway_auth_configured();
+        let initial_dashboard_auth = config.is_dashboard_auth_configured();
+
         Arc::new(AppState {
             config: tokio::sync::RwLock::new(config),
             metrics: crate::observe::metrics::MetricsCollector::new(),
@@ -1739,6 +1770,10 @@ mod tests {
             cache,
             rate_limiter: Arc::new(RateLimiter::new(0)),
             agentlens: None,
+            auth_ever_enabled: std::sync::atomic::AtomicBool::new(initial_gateway_auth),
+            dashboard_auth_ever_enabled: std::sync::atomic::AtomicBool::new(
+                initial_dashboard_auth,
+            ),
         })
     }
 
@@ -1886,5 +1921,291 @@ mod tests {
         let rpc: JsonRpcResponse = serde_json::from_slice(&ping_bytes).expect("parse ping rpc");
         assert_eq!(rpc.id, Some(serde_json::json!(42)));
         assert!(rpc.error.is_none());
+    }
+
+    fn build_gated_test_router(state: Arc<AppState>) -> Router {
+        Router::new()
+            .route("/", get(health_check))
+            .route("/health", get(health_check))
+            .route("/mcp", post(handle_mcp_request))
+            .route("/sse", get(handle_sse))
+            .layer(axum::middleware::from_fn_with_state(
+                Arc::clone(&state),
+                auth_and_rate_limit_middleware,
+            ))
+            .with_state(state)
+    }
+
+    fn mcp_init_http_request(bearer: Option<&str>) -> axum::http::Request<axum::body::Body> {
+        let payload = serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {
+                "protocolVersion": "2025-11-25",
+                "capabilities": {},
+                "clientInfo": { "name": "security-repro", "version": "1.0" }
+            }
+        });
+        let mut builder = axum::http::Request::builder()
+            .method("POST")
+            .uri("/mcp")
+            .header("content-type", "application/json");
+        if let Some(tok) = bearer {
+            builder = builder.header("authorization", format!("Bearer {}", tok));
+        }
+        builder
+            .body(axum::body::Body::from(payload.to_string()))
+            .expect("build request")
+    }
+
+    #[tokio::test]
+    async fn revoking_last_enabled_api_key_preserves_401_on_mcp_and_sse() {
+        use tower::ServiceExt;
+
+        let state = build_test_app_state(vec![]);
+        {
+            let mut cfg = state.config.write().await;
+            cfg.gateway.api_key = None;
+            cfg.security.enable_rbac = false;
+            cfg.api_keys.insert(
+                "sk-managed-1".to_string(),
+                crate::config::ApiKeyConfig {
+                    role: "developer".to_string(),
+                    description: "sole managed key".to_string(),
+                    enabled: true,
+                },
+            );
+            state
+                .auth_ever_enabled
+                .store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+        let app = build_gated_test_router(Arc::clone(&state));
+
+        // 1. Baseline: unauthenticated request is rejected with 401, valid key succeeds with 200.
+        let unauth_before = app
+            .clone()
+            .oneshot(mcp_init_http_request(None))
+            .await
+            .expect("oneshot");
+        assert_eq!(unauth_before.status(), StatusCode::UNAUTHORIZED);
+
+        let auth_before = app
+            .clone()
+            .oneshot(mcp_init_http_request(Some("sk-managed-1")))
+            .await
+            .expect("oneshot");
+        assert_eq!(auth_before.status(), StatusCode::OK);
+
+        // 2. Revoke the final enabled managed key (no static gateway.api_key configured).
+        {
+            let mut cfg = state.config.write().await;
+            cfg.api_keys.get_mut("sk-managed-1").unwrap().enabled = false;
+        }
+
+        // 3. Unauthenticated /mcp, revoked-key /mcp, and unauthenticated /sse MUST remain 401.
+        let unauth_after = app
+            .clone()
+            .oneshot(mcp_init_http_request(None))
+            .await
+            .expect("oneshot");
+        assert_eq!(
+            unauth_after.status(),
+            StatusCode::UNAUTHORIZED,
+            "disabling the last managed key must fail closed with 401"
+        );
+
+        let revoked_key_after = app
+            .clone()
+            .oneshot(mcp_init_http_request(Some("sk-managed-1")))
+            .await
+            .expect("oneshot");
+        assert_eq!(revoked_key_after.status(), StatusCode::UNAUTHORIZED);
+
+        let sse_after = app
+            .clone()
+            .oneshot(
+                axum::http::Request::builder()
+                    .method("GET")
+                    .uri("/sse")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .expect("oneshot");
+        assert_eq!(sse_after.status(), StatusCode::UNAUTHORIZED);
+
+        // Health endpoint remains reachable for liveness probes.
+        let health_resp = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method("GET")
+                    .uri("/health")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .expect("oneshot");
+        assert_eq!(health_resp.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn booting_with_all_api_keys_disabled_still_requires_auth() {
+        use tower::ServiceExt;
+
+        let state = build_test_app_state(vec![]);
+        {
+            let mut cfg = state.config.write().await;
+            cfg.gateway.api_key = None;
+            cfg.api_keys.insert(
+                "sk-pre-disabled".to_string(),
+                crate::config::ApiKeyConfig {
+                    role: "developer".to_string(),
+                    description: "disabled before boot".to_string(),
+                    enabled: false,
+                },
+            );
+        }
+        let app = build_gated_test_router(state);
+        let resp = app
+            .oneshot(mcp_init_http_request(None))
+            .await
+            .expect("oneshot");
+        assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn hot_reload_removing_all_api_keys_stays_fail_closed_unless_explicitly_disabled() {
+        use tower::ServiceExt;
+
+        let state = build_test_app_state(vec![]);
+        {
+            let mut cfg = state.config.write().await;
+            cfg.api_keys.insert(
+                "sk-temp".to_string(),
+                crate::config::ApiKeyConfig {
+                    role: "developer".to_string(),
+                    description: String::new(),
+                    enabled: true,
+                },
+            );
+        }
+        let app = build_gated_test_router(Arc::clone(&state));
+
+        // Latch auth active on first request
+        let ok_resp = app
+            .clone()
+            .oneshot(mcp_init_http_request(Some("sk-temp")))
+            .await
+            .expect("oneshot");
+        assert_eq!(ok_resp.status(), StatusCode::OK);
+
+        // Simulate hot-reload where operator deleted the entire [api_keys] table
+        {
+            let mut cfg = state.config.write().await;
+            cfg.api_keys.clear();
+        }
+        let after_delete = app
+            .clone()
+            .oneshot(mcp_init_http_request(None))
+            .await
+            .expect("oneshot");
+        assert_eq!(
+            after_delete.status(),
+            StatusCode::UNAUTHORIZED,
+            "removing all keys on hot-reload must stay latched fail-closed"
+        );
+
+        // Explicit gateway.require_auth = false opts out cleanly when zero keys & RBAC=false
+        {
+            let mut cfg = state.config.write().await;
+            cfg.gateway.require_auth = Some(false);
+        }
+        let explicit_open = app
+            .oneshot(mcp_init_http_request(None))
+            .await
+            .expect("oneshot");
+        assert_eq!(explicit_open.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn rbac_enabled_without_keys_requires_http_auth_401() {
+        use tower::ServiceExt;
+
+        let state = build_test_app_state(vec![]);
+        {
+            let mut cfg = state.config.write().await;
+            cfg.gateway.api_key = None;
+            cfg.api_keys.clear();
+            cfg.security.enable_rbac = true;
+        }
+        let app = build_gated_test_router(state);
+        let resp = app
+            .oneshot(mcp_init_http_request(None))
+            .await
+            .expect("oneshot");
+        assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn dashboard_hot_reload_removing_dashboard_api_key_stays_fail_closed() {
+        use tower::ServiceExt;
+
+        let state = build_test_app_state(vec![]);
+        {
+            let mut cfg = state.config.write().await;
+            cfg.gateway.dashboard_api_key = Some("dash-secret".to_string());
+        }
+
+        let dash_app = Router::new()
+            .route("/", get(|| async { "shell" }))
+            .route("/api/metrics", get(|| async { "metrics" }))
+            .layer(axum::middleware::from_fn_with_state(
+                Arc::clone(&state),
+                crate::observe::dashboard::dashboard_auth_middleware,
+            ))
+            .with_state(Arc::clone(&state));
+
+        let authed = dash_app
+            .clone()
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri("/api/metrics")
+                    .header("authorization", "Bearer dash-secret")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(authed.status(), StatusCode::OK);
+
+        // Simulate hot-reload clearing dashboard_api_key
+        {
+            let mut cfg = state.config.write().await;
+            cfg.gateway.dashboard_api_key = None;
+        }
+
+        let unauthed_after = dash_app
+            .clone()
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri("/api/metrics")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(unauthed_after.status(), StatusCode::UNAUTHORIZED);
+
+        let shell_still_loads = dash_app
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri("/")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(shell_still_loads.status(), StatusCode::OK);
     }
 }

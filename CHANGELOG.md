@@ -5,6 +5,15 @@ All notable changes to MCPlex are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.3] - 2026-12-22
+
+### Security
+- **Fail-Closed API Key Revocation & Hot-Reload Authentication (`GHSA-5q48-rw4j-gm3h`)**: Fixed a fail-open condition in `auth_and_rate_limit_middleware` (`src/protocol/transport.rs`) where disabling the final enabled entry in `[api_keys]` (when no static `gateway.api_key` was set) caused `auth_required` to evaluate to `false` instead of rejecting unauthenticated `/mcp` and `/sse` requests with `HTTP 401`. Authentication now stays enforced whenever any `[api_keys]` entry is configured (even if all entries have `enabled = false`), whenever `security.enable_rbac = true`, whenever `gateway.require_auth = true`, or whenever authentication was previously active during the process session (latched across hot-reloads on both gateway and dashboard unless `gateway.require_auth = false` is explicitly set with zero keys/RBAC). Reported by [@LHMisme420](https://github.com/LHMisme420) via GitHub Private Vulnerability Reporting.
+- **Whitespace-Only Credential & Contradictory Policy Validation**: Hardened `validate_config` (`src/config.rs`) to reject whitespace-only strings (`"   "`) in `gateway.api_key`, `gateway.dashboard_api_key`, `api_keys` keys, and `api_keys` role names, and to reject contradictory `gateway.require_auth = false` configurations when keys or RBAC are present.
+
+### Testing
+- 63 Rust tests passing (`cargo test --all-features`), including 7 new fail-closed credential revocation, hot-reload latch, RBAC middleware boundary, dashboard auth latch, and whitespace validation regression tests.
+
 ## [0.8.2] - 2026-12-21
 
 ### Security
@@ -229,6 +238,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CLI with `--config`, `--verbose`, `--listen`, `--dashboard`, and `--check` options
 - MIT licensed
 
+[0.8.3]: https://github.com/ModernOps888/mcplex/compare/v0.8.2...v0.8.3
 [0.8.2]: https://github.com/ModernOps888/mcplex/compare/v0.8.1...v0.8.2
 [0.8.1]: https://github.com/ModernOps888/mcplex/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/ModernOps888/mcplex/compare/v0.7.3...v0.8.0
