@@ -388,6 +388,17 @@ Agent                        MCPlex Gateway
 
 This works with Claude Code, Claude Desktop, Cursor, Windsurf, and any other MCP client with no custom extensions or client-side plugins required.
 
+**Real-world example ([MCP Memory Service](https://github.com/doobidoo/mcp-memory-service)):** Running `mcp-memory-service` behind MCPlex with `MCP_MEMORY_TOOL_PROFILE=full` lets MCPlex index all 29 individual memory tools (instead of the reduced 12-tool `core` profile) while keeping the client's initial `tools/list` at 3 meta-tools (~260 tokens). Querying `mcplex_find_tools` for `"memory cache statistics"` surfaces `memory_stats` on demand, which the agent then invokes via `mcplex_call_tool`:
+
+```toml
+[[servers]]
+name = "memory"
+command = "uvx"
+args = ["--from", "mcp-memory-service[sqlite]", "memory", "server"]
+env = { MCP_MEMORY_TOOL_PROFILE = "full" }
+handshake_timeout_secs = 120  # Allows cold-start uvx wheel download on first run
+```
+
 ### Routing Mode
 
 MCPlex supports three routing modes via `router.mode`:
