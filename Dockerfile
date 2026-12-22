@@ -1,11 +1,11 @@
-# ─────────────────────────────────────
-# MCPlex Dockerfile — Multi-stage build
+# -------------------------------------
+# MCPlex Dockerfile - Multi-stage build
 # Produces a minimal ~15MB container
-# ─────────────────────────────────────
+# -------------------------------------
 
 # Stage 1: Build
-# v0.7.3: Updated to rust:1.88-slim
-FROM rust:1.88-slim AS builder
+# Bookworm builder paired with debian:bookworm-slim runtime (glibc parity; uuid 1.29+ requires rustc >= 1.89)
+FROM rust:1.100-slim-bookworm AS builder
 
 WORKDIR /build
 
@@ -13,12 +13,12 @@ WORKDIR /build
 COPY Cargo.toml Cargo.lock ./
 RUN mkdir src && \
     echo 'fn main() { println!("placeholder"); }' > src/main.rs && \
-    cargo build --release && \
+    cargo build --release --locked && \
     rm -rf src
 
 # Build the real binary
 COPY src/ src/
-RUN touch src/main.rs && cargo build --release
+RUN touch src/main.rs && cargo build --release --locked
 
 # Stage 2: Runtime
 FROM debian:bookworm-slim AS runtime
