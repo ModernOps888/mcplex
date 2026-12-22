@@ -73,7 +73,7 @@ $p="$env:TEMP\mcplex-install.ps1"; irm https://github.com/ModernOps888/mcplex/re
 f="$(mktemp)" && curl -fsSL https://github.com/ModernOps888/mcplex/releases/latest/download/install.sh -o "$f" && sh "$f"; rm -f "$f"
 ```
 
-**Or build from source** ([Rust 1.75+](https://rustup.rs/)):
+**Or build from source** ([Rust 1.89+](https://rustup.rs/)):
 
 ```bash
 git clone https://github.com/ModernOps888/mcplex.git
@@ -946,4 +946,4 @@ MIT License: see [LICENSE](LICENSE) for details.
 
 - **MCPlex Interactive Live Showcase & Semantic Router Simulator:** [https://infinitytechstack.uk/mcplex](https://infinitytechstack.uk/mcplex)
 - **Companion Course (MCP Academy, Free):** [https://infinitytechstack.uk/mcp](https://infinitytechstack.uk/mcp)
-- **Companion Gateways & Debugger:** [ChronoFact](https://infinitytechstack.uk/chronofact) · [Project SPINE](https://infinitytechstack.uk/spine) · [AgentLens](https://infinitytechstack.uk/agentlens) · [Infinity Security Stack](https://infinitytechstack.uk/infinity-security)
+- **Companion Gateways & Verification:** [Custodian Seal](https://infinitytechstack.uk/custodian-seal) · [ChronoFact](https://infinitytechstack.uk/chronofact) · [Project SPINE](https://infinitytechstack.uk/spine) · [AgentLens](https://infinitytechstack.uk/agentlens)
