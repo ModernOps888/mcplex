@@ -1771,9 +1771,7 @@ mod tests {
             rate_limiter: Arc::new(RateLimiter::new(0)),
             agentlens: None,
             auth_ever_enabled: std::sync::atomic::AtomicBool::new(initial_gateway_auth),
-            dashboard_auth_ever_enabled: std::sync::atomic::AtomicBool::new(
-                initial_dashboard_auth,
-            ),
+            dashboard_auth_ever_enabled: std::sync::atomic::AtomicBool::new(initial_dashboard_auth),
         })
     }
 

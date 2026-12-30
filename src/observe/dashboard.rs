@@ -20,6 +20,33 @@ use crate::observe::export;
 pub struct DashboardServer;
 
 impl DashboardServer {
+    pub(crate) fn build_router(
+        state: Arc<AppState>,
+        cors_origins: Vec<String>,
+        addr: Option<String>,
+    ) -> Router {
+        Router::new()
+            .route("/", get(serve_dashboard))
+            .route("/favicon.svg", get(serve_favicon_svg))
+            .route("/favicon.ico", get(serve_favicon_ico))
+            .route("/api/metrics", get(api_metrics))
+            .route("/api/tools", get(api_tools))
+            .route("/api/servers", get(api_servers))
+            .route("/api/events", get(api_events))
+            .route("/api/config", get(api_config))
+            // v0.4.0: Prometheus-compatible metrics endpoint (was defined but never mounted)
+            .route("/api/prometheus", get(api_prometheus))
+            .layer(axum::middleware::from_fn_with_state(
+                Arc::clone(&state),
+                dashboard_auth_middleware,
+            ))
+            .layer(axum::middleware::from_fn(
+                dashboard_security_headers_middleware,
+            ))
+            .layer(build_cors_layer(cors_origins, addr, Arc::clone(&state)))
+            .with_state(state)
+    }
+
     /// Start the dashboard HTTP server
     pub async fn start(addr: &str, state: Arc<AppState>) -> anyhow::Result<()> {
         let (has_key, cors_origins) = {
@@ -37,28 +64,7 @@ impl DashboardServer {
             );
         }
 
-        let app = Router::new()
-            .route("/", get(serve_dashboard))
-            .route("/api/metrics", get(api_metrics))
-            .route("/api/tools", get(api_tools))
-            .route("/api/servers", get(api_servers))
-            .route("/api/events", get(api_events))
-            .route("/api/config", get(api_config))
-            // v0.4.0: Prometheus-compatible metrics endpoint (was defined but never mounted)
-            .route("/api/prometheus", get(api_prometheus))
-            .layer(axum::middleware::from_fn_with_state(
-                Arc::clone(&state),
-                dashboard_auth_middleware,
-            ))
-            .layer(axum::middleware::from_fn(
-                dashboard_security_headers_middleware,
-            ))
-            .layer(build_cors_layer(
-                cors_origins,
-                Some(addr.to_string()),
-                Arc::clone(&state),
-            ))
-            .with_state(state);
+        let app = Self::build_router(state, cors_origins, Some(addr.to_string()));
 
         let listener = tokio::net::TcpListener::bind(addr).await?;
         info!("📊 Dashboard server started on {}", addr);
@@ -95,17 +101,22 @@ async fn dashboard_security_headers_middleware(
     response
 }
 
+fn is_public_dashboard_asset(path: &str) -> bool {
+    path == "/" || path == "/favicon.svg" || path == "/favicon.ico"
+}
+
 /// Gate dashboard `/api/*` routes behind `gateway.dashboard_api_key` when configured.
 /// Reads the key dynamically from `state.config` so hot-reload rotations take effect immediately,
 /// and latches `dashboard_auth_ever_enabled` so accidentally deleting `dashboard_api_key` during
 /// a hot-reload fails closed with HTTP 401 instead of exposing `/api/*` unauthenticated.
-/// Exempt `GET /` (the static HTML shell) so a browser can load the UI and prompt for the key.
+/// Exempt `GET /` and static brand favicon routes (`/favicon.svg`, `/favicon.ico`) so a browser
+/// can load the UI shell and tab icon before prompting for the key.
 pub(crate) async fn dashboard_auth_middleware(
     State(state): State<Arc<AppState>>,
     request: axum::extract::Request,
     next: axum::middleware::Next,
 ) -> axum::response::Response {
-    if request.uri().path() == "/" {
+    if is_public_dashboard_asset(request.uri().path()) {
         return next.run(request).await;
     }
 
@@ -144,6 +155,31 @@ pub(crate) async fn dashboard_auth_middleware(
 /// Serve the dashboard HTML
 async fn serve_dashboard() -> impl IntoResponse {
     Html(DASHBOARD_HTML.replace("__MCPLEX_VERSION__", env!("CARGO_PKG_VERSION")))
+}
+
+/// Serve the vector SVG brand favicon
+async fn serve_favicon_svg() -> impl IntoResponse {
+    (
+        [
+            (
+                axum::http::header::CONTENT_TYPE,
+                "image/svg+xml; charset=utf-8",
+            ),
+            (axum::http::header::CACHE_CONTROL, "public, max-age=86400"),
+        ],
+        FAVICON_SVG,
+    )
+}
+
+/// Serve the multi-resolution ICO brand favicon fallback
+async fn serve_favicon_ico() -> impl IntoResponse {
+    (
+        [
+            (axum::http::header::CONTENT_TYPE, "image/x-icon"),
+            (axum::http::header::CACHE_CONTROL, "public, max-age=86400"),
+        ],
+        FAVICON_ICO,
+    )
 }
 
 /// API: Get all metrics
@@ -222,6 +258,10 @@ async fn api_prometheus(State(state): State<Arc<AppState>>) -> impl IntoResponse
     )
 }
 
+/// Embedded brand favicons matching the dashboard header logo
+const FAVICON_SVG: &str = include_str!("assets/favicon.svg");
+const FAVICON_ICO: &[u8] = include_bytes!("assets/favicon.ico");
+
 /// Embedded dashboard HTML — single page, no build step needed
 const DASHBOARD_HTML: &str = r##"<!DOCTYPE html>
 <html lang="en">
@@ -229,6 +269,8 @@ const DASHBOARD_HTML: &str = r##"<!DOCTYPE html>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>MCPlex Dashboard — MCP Smart Gateway</title>
+    <link rel="icon" href="/favicon.ico" sizes="32x32">
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
     <style>
         :root {
             --bg-primary: #05080f;
@@ -1130,3 +1172,210 @@ const DASHBOARD_HTML: &str = r##"<!DOCTYPE html>
 </body>
 </html>
 "##;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::body::Body;
+    use axum::http::{Request, StatusCode};
+    use tower::ServiceExt;
+
+    fn build_dashboard_test_state(dashboard_api_key: Option<&str>) -> Arc<AppState> {
+        let mut config: crate::config::AppConfig =
+            toml::from_str("[gateway]\n").expect("minimal config");
+        config.gateway.dashboard_api_key = dashboard_api_key.map(|k| k.to_string());
+
+        let security = crate::security::SecurityEngine::new(&config);
+        let router = crate::router::create_router(&config);
+        let cache = crate::protocol::cache::ToolCache::new(
+            config.cache.ttl_seconds,
+            config.cache.max_entries,
+            config.cache.patterns.clone(),
+        );
+        let multiplexer = crate::protocol::multiplexer::Multiplexer::from_tools_for_test(vec![]);
+        let initial_gateway_auth = config.is_gateway_auth_configured();
+        let initial_dashboard_auth = config.is_dashboard_auth_configured();
+
+        Arc::new(AppState {
+            config: tokio::sync::RwLock::new(config),
+            metrics: crate::observe::metrics::MetricsCollector::new(),
+            multiplexer: tokio::sync::RwLock::new(multiplexer),
+            security: tokio::sync::RwLock::new(security),
+            router: tokio::sync::RwLock::new(router),
+            cache,
+            rate_limiter: Arc::new(crate::protocol::transport::RateLimiter::new(0)),
+            agentlens: None,
+            auth_ever_enabled: std::sync::atomic::AtomicBool::new(initial_gateway_auth),
+            dashboard_auth_ever_enabled: std::sync::atomic::AtomicBool::new(initial_dashboard_auth),
+        })
+    }
+
+    #[tokio::test]
+    async fn dashboard_html_links_svg_and_ico_favicons() {
+        let state = build_dashboard_test_state(None);
+        let app = DashboardServer::build_router(state, vec![], Some("127.0.0.1:9090".to_string()));
+
+        let resp = app
+            .oneshot(Request::builder().uri("/").body(Body::empty()).unwrap())
+            .await
+            .expect("GET /");
+        assert_eq!(resp.status(), StatusCode::OK);
+
+        let body = axum::body::to_bytes(resp.into_body(), usize::MAX)
+            .await
+            .expect("read html");
+        let html = std::str::from_utf8(&body).expect("utf-8 html");
+
+        assert!(html.contains(r#"<link rel="icon" href="/favicon.ico" sizes="32x32">"#));
+        assert!(html.contains(r#"<link rel="icon" href="/favicon.svg" type="image/svg+xml">"#));
+        assert!(html.contains(env!("CARGO_PKG_VERSION")));
+    }
+
+    #[tokio::test]
+    async fn favicon_svg_and_ico_serve_valid_brand_assets_with_headers() {
+        let state = build_dashboard_test_state(None);
+        let app = DashboardServer::build_router(state, vec![], Some("127.0.0.1:9090".to_string()));
+
+        let svg_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/favicon.svg")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .expect("GET /favicon.svg");
+        assert_eq!(svg_resp.status(), StatusCode::OK);
+        assert_eq!(
+            svg_resp
+                .headers()
+                .get(axum::http::header::CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok()),
+            Some("image/svg+xml; charset=utf-8")
+        );
+        assert_eq!(
+            svg_resp
+                .headers()
+                .get(axum::http::header::CACHE_CONTROL)
+                .and_then(|v| v.to_str().ok()),
+            Some("public, max-age=86400")
+        );
+        assert_eq!(
+            svg_resp
+                .headers()
+                .get(axum::http::header::X_CONTENT_TYPE_OPTIONS)
+                .and_then(|v| v.to_str().ok()),
+            Some("nosniff")
+        );
+        let svg_bytes = axum::body::to_bytes(svg_resp.into_body(), usize::MAX)
+            .await
+            .expect("read svg");
+        let svg_text = std::str::from_utf8(&svg_bytes).expect("utf-8 svg");
+        assert_eq!(svg_text, FAVICON_SVG);
+        assert!(svg_text.starts_with("<svg"));
+        assert!(svg_text.contains("#06b6d4"));
+        assert!(svg_text.contains("#8b5cf6"));
+        assert!(svg_text.contains("#ec4899"));
+
+        let ico_resp = app
+            .oneshot(
+                Request::builder()
+                    .uri("/favicon.ico")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .expect("GET /favicon.ico");
+        assert_eq!(ico_resp.status(), StatusCode::OK);
+        assert_eq!(
+            ico_resp
+                .headers()
+                .get(axum::http::header::CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok()),
+            Some("image/x-icon")
+        );
+        assert_eq!(
+            ico_resp
+                .headers()
+                .get(axum::http::header::CACHE_CONTROL)
+                .and_then(|v| v.to_str().ok()),
+            Some("public, max-age=86400")
+        );
+        assert_eq!(
+            ico_resp
+                .headers()
+                .get(axum::http::header::X_CONTENT_TYPE_OPTIONS)
+                .and_then(|v| v.to_str().ok()),
+            Some("nosniff")
+        );
+        let ico_bytes = axum::body::to_bytes(ico_resp.into_body(), usize::MAX)
+            .await
+            .expect("read ico");
+        assert_eq!(ico_bytes.as_ref(), FAVICON_ICO);
+        // Valid ICONDIR header: reserved=0, type=1 (ICO), count=3 (16x16, 32x32, 48x48)
+        assert!(ico_bytes.len() > 64);
+        assert_eq!(&ico_bytes[..6], &[0x00, 0x00, 0x01, 0x00, 0x03, 0x00]);
+    }
+
+    #[tokio::test]
+    async fn favicons_load_without_auth_while_api_stays_protected() {
+        let state = build_dashboard_test_state(Some("dash-secret-key"));
+        let app = DashboardServer::build_router(state, vec![], Some("127.0.0.1:9090".to_string()));
+
+        for public_path in ["/", "/favicon.svg", "/favicon.ico"] {
+            let resp = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .uri(public_path)
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .expect("public asset request");
+            assert_eq!(
+                resp.status(),
+                StatusCode::OK,
+                "public asset {} must remain reachable without Bearer header",
+                public_path
+            );
+        }
+
+        for protected_path in [
+            "/api/metrics",
+            "/api/config",
+            "/favicon.svg/extra",
+            "/favicon",
+        ] {
+            let resp = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .uri(protected_path)
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .expect("protected request");
+            assert_eq!(
+                resp.status(),
+                StatusCode::UNAUTHORIZED,
+                "non-exempt path {} must fail closed with 401",
+                protected_path
+            );
+        }
+
+        let authed_api = app
+            .oneshot(
+                Request::builder()
+                    .uri("/api/metrics")
+                    .header(axum::http::header::AUTHORIZATION, "Bearer dash-secret-key")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .expect("authed /api/metrics");
+        assert_eq!(authed_api.status(), StatusCode::OK);
+    }
+}

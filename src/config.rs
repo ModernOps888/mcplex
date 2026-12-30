@@ -547,7 +547,10 @@ fn validate_config(config: &AppConfig) -> anyhow::Result<()> {
             );
         }
         if cfg.role.trim().is_empty() {
-            anyhow::bail!("api_keys.\"{}\".role must not be empty or whitespace-only", key);
+            anyhow::bail!(
+                "api_keys.\"{}\".role must not be empty or whitespace-only",
+                key
+            );
         }
     }
     if config.gateway.require_auth == Some(false)
