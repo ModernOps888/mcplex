@@ -5,6 +5,16 @@ All notable changes to MCPlex are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.4] - 2026-12-30
+
+### Fixed
+- **Dashboard Brand Favicons (`src/observe/dashboard.rs`, `src/observe/assets/`)**: Embedded compile-time vector SVG (`/favicon.svg`) and multi-resolution `16x16`/`32x32`/`48x48` ICO (`/favicon.ico`) brand favicons matching the MCPlex dashboard header logo, linked both in `DASHBOARD_HTML` `<head>`, and exempted static `/favicon.svg` and `/favicon.ico` routes in `dashboard_auth_middleware` so browser tab icons render even when `gateway.dashboard_api_key` is active while keeping all `/api/*` routes fail-closed (`401 Unauthorized`). Feedback courtesy of Heinrich Krupp.
+- **Glama Manifest & Docker Builder (`glama.json`, `Dockerfile`)**: Aligned `glama.json` to the Glama `server.json` schema and bumped the multi-stage Docker builder image to `rust:1.100-slim-bookworm` (`MSRV 1.89+`).
+- **Documentation (`README.md`)**: Added an MCP Memory Service full-profile metatool routing configuration example and updated ecosystem security links to `custodian-seal`.
+
+### Testing
+- 66 Rust tests passing (`cargo test --all-features`), including 3 new end-to-end dashboard router tests verifying favicon `<link>` tags, MIME/cache/`nosniff` headers, ICO header bytes, and `dashboard_api_key` middleware boundaries.
+
 ## [0.8.3] - 2026-12-22
 
 ### Security
@@ -238,6 +248,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CLI with `--config`, `--verbose`, `--listen`, `--dashboard`, and `--check` options
 - MIT licensed
 
+[0.8.4]: https://github.com/ModernOps888/mcplex/compare/v0.8.3...v0.8.4
 [0.8.3]: https://github.com/ModernOps888/mcplex/compare/v0.8.2...v0.8.3
 [0.8.2]: https://github.com/ModernOps888/mcplex/compare/v0.8.1...v0.8.2
 [0.8.1]: https://github.com/ModernOps888/mcplex/compare/v0.8.0...v0.8.1

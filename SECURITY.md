@@ -2,12 +2,12 @@
 
 ## Supported Versions
 
-Only the latest release branch receives security updates. Users running `v0.8.2` or earlier should upgrade to `v0.8.3` or newer.
+Only the latest release branch receives security updates. Users running `v0.8.3` or earlier should upgrade to `v0.8.4` or newer.
 
 | Version | Supported |
 | ------- | --------- |
-| 0.8.3+  | Yes       |
-| <= 0.8.2 | No       |
+| 0.8.4+  | Yes       |
+| <= 0.8.3 | No       |
 
 ## Reporting a Vulnerability
 

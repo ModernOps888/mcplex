@@ -829,10 +829,18 @@ Contributions are welcome! Please:
 
 MIT License: see [LICENSE](LICENSE) for details.
 
-## 🔧 Recent Changes (v0.8.3: Fail-Closed API Key Revocation & Hot-Reload Auth Hardening)
+## 🔧 Recent Changes (v0.8.4: Dashboard Brand Favicons, Docker Builder Bump &amp; Glama Schema Sync)
+
+- **Dashboard Brand Favicons (`src/observe/dashboard.rs`, `src/observe/assets/favicon.svg`, `src/observe/assets/favicon.ico`)**: Added embedded vector SVG (`/favicon.svg`) and multi-resolution `16x16`/`32x32`/`48x48` ICO (`/favicon.ico`) favicons matching the MCPlex header logo, wired `<link rel="icon">` tags into the dashboard HTML `<head>`, and exempted static favicon routes in `dashboard_auth_middleware` while keeping `/api/*` fail-closed (`66/66` Rust tests passing).
+- **Docker Builder &amp; Glama Schema Alignment (`Dockerfile`, `glama.json`)**: Updated multi-stage Docker builder to `rust:1.100-slim-bookworm` (`MSRV 1.89+`) and aligned `glama.json` to the Glama `server.json` schema.
+
+<details>
+<summary>Previous (v0.8.3: Fail-Closed API Key Revocation &amp; Hot-Reload Auth Hardening)</summary>
 
 - **Fail-Closed API Key Revocation (`GHSA-5q48-rw4j-gm3h`, `src/protocol/transport.rs`, `src/config.rs`, `src/main.rs`)**: Fixed a fail-open condition where setting `enabled = false` on the final managed entry in `[api_keys]` (without a static `gateway.api_key`) caused `/mcp` and `/sse` to stop requiring authentication instead of returning `HTTP 401`. Authentication now remains enforced whenever any `[api_keys]` entry exists (including when all entries are disabled), whenever `security.enable_rbac = true`, whenever `gateway.require_auth = true`, or once authentication has been active during the running session across hot-reloads (applied to both gateway and dashboard `/api/*`). Reported via coordinated disclosure by [@LHMisme420](https://github.com/LHMisme420).
 - **Whitespace Secret &amp; Policy Validation (`src/config.rs`)**: Rejected whitespace-only strings in `gateway.api_key`, `gateway.dashboard_api_key`, `api_keys` keys, and role bindings, and added 7 regression tests (`63/63` Rust tests passing).
+
+</details>
 
 <details>
 <summary>Previous (v0.8.2: RBAC Resource/Prompt Hardening, FQN Disambiguation &amp; Windows Stdio Fixes)</summary>
